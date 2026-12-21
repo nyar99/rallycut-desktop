@@ -14,7 +14,7 @@ PACKAGES = {
     'win32': ('2c/c6/fa760e12a2483469e2bf5058c5faff664acf66cadb4df2ad6205b016a73d', 'win_amd64', '02fa47c83703c37df6bfe4896aab339013f62bf02c5ebf2dce6da56af04ffc0a')
 }
 
-def executable():
+def executable(before_download=None):
     windows = sys.platform == 'win32'
     key = 'win32' if windows else platform.machine()
     prefix, tag, digest = PACKAGES[key]
@@ -23,6 +23,8 @@ def executable():
     target = folder / ('ffmpeg.exe' if windows else 'ffmpeg')
     if target.is_file():
         return str(target)
+    if before_download:
+        before_download()
     folder.mkdir(parents=True, exist_ok=True)
     curl = str(Path(os.environ['SystemRoot']) / 'System32/curl.exe') if windows else '/usr/bin/curl'
     url = f'https://files.pythonhosted.org/packages/{prefix}/imageio_ffmpeg-0.6.0-py3-none-{tag}.whl'

@@ -191,7 +191,7 @@ class Project:
         except Exception as ex:
             print('Pose tracking unavailable:',ex)
             self.frames = self.tracks = self.poses = None
-            self.update(poseNote='Tracking unavailable. Using basic detection. See the terminal for details.')
+            self.update(poseNote='Tracking unavailable. Using basic detection.')
         self.features = t,s,m
         if self.poses is not None:
             mode = 'points'
@@ -380,7 +380,8 @@ def serve(p, launch, html=None):
         print('Keep this window open while editing. Open',url)
         if not p.state.get('restored'):
             threading.Thread(target=p.job,args=(p.scan,),daemon=True).start()
-        if launch: webbrowser.open(url)
+        if launch and not webbrowser.open(url):
+            raise RuntimeError('Could not open the editor. Set a default browser and try again.')
         server.serve_forever()
 
 def restore_edit(plan, src, cache):

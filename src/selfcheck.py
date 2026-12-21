@@ -22,6 +22,7 @@ def check():
         project.scan()
         if not is_hlg(src) or project.frames is None or len(project.frames)!=12:
             raise RuntimeError('Failed to decode the test video or run the pose model.')
+        check_editor(project)
         project.proxy()
         with redirect_stdout(StringIO()):
             out = export(src, [[0,.5],[1,1.75]], True, lambda *_:None)
@@ -33,3 +34,39 @@ def check():
                 raise RuntimeError('The HLG to SDR check failed.')
             run('-xerror','-i',video,'-map','0:v:0','-map','0:a:0','-f','null','-')
     print('Passed pose inference, SDR preview, MP4 joining, audio and cut list checks.')
+
+def check_editor(project):
+    import app
+    import json
+    import threading
+    from urllib.request import build_opener, ProxyHandler, Request
+    from urllib.parse import urlsplit
+    opened = threading.Event()
+    address = []
+    def launch(url):
+        address.append(url)
+        opened.set()
+        return True
+    previous = app.webbrowser.open
+    app.webbrowser.open = launch
+    project.update(restored=True)
+    thread = threading.Thread(target=app.serve,args=(project,True),daemon=True)
+    try:
+        thread.start()
+        if not opened.wait(8):
+            raise RuntimeError('Editor did not start')
+        url = address[0]
+        client = build_opener(ProxyHandler({}))
+        page = client.open(url,timeout=5).read()
+        if not all(t in page for t in [b'function scoreCards',b'function ballControls',b'function winnerFeatures']):
+            raise RuntimeError('Incomplete packaged editor')
+        state = json.load(client.open(url+'state',timeout=5))
+        if state['stage'] != 'ready':
+            raise RuntimeError('Recording did not load')
+        request = Request(url+'close',data=b'{}',headers={'Origin':'http://'+urlsplit(url).netloc})
+        client.open(request,timeout=5).close()
+        thread.join(5)
+        if thread.is_alive():
+            raise RuntimeError('Session did not close')
+    finally:
+        app.webbrowser.open = previous

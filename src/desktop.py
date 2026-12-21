@@ -20,6 +20,9 @@ def start():
                 kwargs.setdefault('creationflags',subprocess.CREATE_NO_WINDOW)
                 super().__init__(*args,**kwargs)
         subprocess.Popen = WindowlessProcess
+    if getattr(sys, 'frozen', False) and '--check' not in sys.argv:
+        from media import executable
+        executable(lambda: notify('RallyCut will download FFmpeg from PyPI for local video processing. The file picker will open when setup finishes. Your video stays on your computer.'))
     import app
     if '--check' in sys.argv:
         import selfcheck

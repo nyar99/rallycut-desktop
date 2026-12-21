@@ -197,7 +197,7 @@ section{min-width:0}
 <small>Top left · Shows the score before each clip. The last clip also shows the closing score.</small>
 </div>
 <footer><div class="stat"><small>Original</small><span id="original">–</span></div><div class="stat"><small>Edited</small><span id="edited">–</span></div><div class="stat"><small>Removed</small><span id="removed">–</span></div><button id="finishes" hidden>Clip endings CSV</button><button id="feedback" hidden>Extension CSV</button><button class="push" id="save">Save project</button><button class="primary" id="export">Export MP4</button></footer>
-<div class="row muted">Files stay on this computer. The new MP4 and CSV go beside your original. Keep the terminal open until export finishes.<button id="compat" class="push">Make preview copy</button></div>
+<div class="row muted">Files stay on this computer. The new MP4 and CSV go beside your original. Keep RallyCut open until export finishes.<button id="compat" class="push">Make preview copy</button></div>
 </main>
 <dialog id="formatDialog" aria-labelledby="formatTitle">
 <form id="formatForm">
@@ -322,7 +322,7 @@ function message(msg,fail=false,p=null){
 }
 async function post(path,data={}){
  const r=await fetch(path,{method:'POST',body:JSON.stringify(data),headers:{'Content-Type':'application/json'}})
- if(!r.ok)throw Error('Could not reach the editor. Check the terminal.')
+ if(!r.ok)throw Error('Could not reach the editor. Check that RallyCut is still running.')
  const result=await r.json();if(result.error)throw Error(result.error);return result
 }
 window.onunhandledrejection=e=>message(e.reason.message,true)
@@ -656,7 +656,7 @@ async function poll(){
   }else if(started)render()
   else buttons()
   if(!ready&&s.stage!=='error')setTimeout(poll,900)
- }catch(e){message('The local editor is unavailable. Check that its terminal is open.',true)}
+ }catch(e){message('The local editor is unavailable. Check that RallyCut is still running.',true)}
 }
 async function processJob(path,data){
  stop();ready=false;render();$('done').disabled=true
