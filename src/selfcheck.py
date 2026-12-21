@@ -50,11 +50,20 @@ def check_editor(project):
     previous = app.webbrowser.open
     app.webbrowser.open = launch
     project.update(restored=True)
-    thread = threading.Thread(target=app.serve,args=(project,True),daemon=True)
+    errors = []
+    def serve():
+        try:
+            app.serve(project,True)
+        except Exception as exc:
+            errors.append(exc)
+            opened.set()
+    thread = threading.Thread(target=serve,daemon=True)
     try:
         thread.start()
         if not opened.wait(8):
             raise RuntimeError('Editor did not start')
+        if errors:
+            raise errors[0]
         url = address[0]
         client = build_opener(ProxyHandler({}))
         page = client.open(url,timeout=5).read()

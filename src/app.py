@@ -3,6 +3,7 @@ import argparse, csv, json, mimetypes, re, secrets, subprocess, sys
 import tempfile, threading, webbrowser
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from socketserver import TCPServer
 from pathlib import Path
 import numpy as np
 from detect import run, info, impacts, motion, combine, suggest, RATE, is_hlg
@@ -374,7 +375,13 @@ def serve(p, launch, html=None):
                             first+=len(buf)
                 except (ConnectionError,OSError): pass
             else: self.send_error(404)
-    with ThreadingHTTPServer(('127.0.0.1',0),Handler) as server:
+    class LocalServer(ThreadingHTTPServer):
+        def server_bind(self):
+            # A loopback-only endpoint has no need for the system's reverse DNS lookup.
+            TCPServer.server_bind(self)
+            self.server_name, self.server_port = self.server_address[:2]
+
+    with LocalServer(('127.0.0.1',0),Handler) as server:
         host = '127.0.0.1:'+str(server.server_port)
         url = 'http://'+host+key
         print('Keep this window open while editing. Open',url)
