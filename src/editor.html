@@ -19,7 +19,8 @@ video{width:100%;display:block;background:#0d211e;aspect-ratio:16/9;max-height:5
 #tracking .dot{border-radius:50%;box-shadow:0 0 0 1px #143f3138}
 #tracking label{display:flex;gap:7px;align-items:center}#net{flex:1;min-width:90px}
 #ballPanel{margin-top:7px;border-top:1px solid #dfe5dd;padding-top:6px}
-#ballPanel button{padding:4px 7px;font-size:12px}
+#speedPanel{margin-top:7px}#speedPanel select{width:auto;max-width:100%;padding:4px;font-size:12px}
+#speedPanel button,#ballPanel button{padding:4px 7px;font-size:12px}
 #ballActions{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
 #adjust{margin-top:8px}#poseNote{font-size:13px;color:#824515}#skip{margin:5px 0 0 10px}
 button,input,select{color:inherit;font:inherit;border:1px solid #cfdad2;border-radius:8px;background:white;padding:8px 12px}
@@ -127,13 +128,22 @@ section{min-width:0}
 <small title="Share of sampled frames with a player track"><b class="dot" style="background:#54e8ff"></b>Far <span id="far"></span></small>
 <button class="push" id="netButton">Adjust net</button>
 </div>
-<div class="row" id="ballPanel" hidden>
-<label><input id="showBall" type="checkbox" checked>Ball trail</label>
-<span id="ballActions"></span><button id="scanBall" hidden>Scan clip</button>
-</div>
 <div id="adjust" hidden><label>Net position <input type="range" id="net" min="20" max="80" value="48"><output id="netValue">48%</output></label>
 <small>Align the dashed line with the bottom of the net, then click Recalculate.</small></div>
-</div><div id="poseNote"></div>
+</div><div class="row" id="ballPanel" hidden>
+<label><input id="showCourt" type="checkbox" checked>Court</label>
+<label><input id="showBall" type="checkbox" checked>Ball trail</label>
+<span id="ballActions"></span><button id="scanBall" hidden>Scan clip</button><button id="scanAll" hidden>Scan all</button>
+</div>
+<div id="speedPanel" class="row" hidden>
+<label title="Estimated speed just after racquet contact"><input id="showSpeed" type="checkbox" checked>Shot speed</label>
+<label title="Include lower-confidence estimates from audio timing and player positions in preview and MP4. CSVs always include all estimates."><input id="includeTiming" type="checkbox" checked>Timing estimates</label>
+<select id="speedUnit" aria-label="Speed units"><option>mph</option><option>km/h</option></select>
+<select id="shotList" aria-label="Detected hits and speeds for this clip"></select>
+<button id="replayShot">Replay shot</button>
+<small id="speedNote"></small><button id="speedCSV" class="push">Speeds CSV</button><button id="hitsCSV" hidden>Hits CSV</button>
+</div>
+<div id="poseNote"></div>
 <button id="loadPoses" hidden>Load poses from project</button>
 <input type="file" accept=".rallyedit" id="poseFile" hidden></div>
 <div class="labels"><span id="now">0:00.0</span><span><b class="dot"></b>Kept &nbsp; ▧ Skipped</span><span id="end">–</span></div>
@@ -191,10 +201,11 @@ section{min-width:0}
 </div>
 <div class="row" id="scoreExport">
 <label><input type="checkbox" id="includeScore">Scoreboard in MP4</label>
+<label title="Top right, in the selected speed unit"><input type="checkbox" id="includeSpeed" checked>Shot speed in MP4</label>
 <label>Player A<input type="text" maxlength="12" id="nameA" placeholder="Player A"></label>
 <label>Player B<input type="text" maxlength="12" id="nameB" placeholder="Player B"></label>
 <label>First server<select id="firstServer"><option value="">Hide marker</option><option value="A">Player A</option><option value="B">Player B</option></select></label>
-<small>Top left · Shows the score before each clip. The last clip also shows the closing score.</small>
+<small>Score top left · Estimated speed top right when available.</small>
 </div>
 <footer><div class="stat"><small>Original</small><span id="original">–</span></div><div class="stat"><small>Edited</small><span id="edited">–</span></div><div class="stat"><small>Removed</small><span id="removed">–</span></div><button id="finishes" hidden>Clip endings CSV</button><button id="feedback" hidden>Extension CSV</button><button class="push" id="save">Save project</button><button class="primary" id="export">Export MP4</button></footer>
 <div class="row muted">Files stay on this computer. The new MP4 and CSV go beside your original. Keep RallyCut open until export finishes.<button id="compat" class="push">Make preview copy</button></div>
@@ -233,7 +244,7 @@ const canvas=$('poseCanvas'),ctx=canvas.getContext('2d')
 const bones=[[5,6],[5,7],[7,9],[6,8],[8,10],[5,11],[6,12],[11,12],[11,13],[13,15],[12,14],[14,16]]
 function setupTracking(s){
  tracking=!!s.coverage
- $('tracking').hidden=!tracking&&!s.poseNote
+ $('tracking').hidden=!canScanBall&&!tracking&&!s.poseNote
  $('trackControls').hidden=!tracking
  $('finishes').hidden=!tracking
  $('loadPoses').hidden=!s.restored||tracking
@@ -271,15 +282,15 @@ async function loadTracks(part){
   if(request===epoch){trackData=data;lastDraw=''}
  }catch(e){if(request===epoch)$('poseNote').textContent='Could not load the overlay. Recalculate to retry.'}
 }
-let canScanBall=false
+let canScanBall=false,archivedBlind=null
 /* BALL_UI */
 function overlay(){
- if(!tracking||!v.videoWidth)return
+ if(!v.videoWidth)return
  const frame=Math.floor(v.currentTime*rate),part=Math.floor(frame/(60*rate))
- const show=$('showPose').checked,guide=!$('adjust').hidden
+ const show=tracking&&$('showPose').checked,guide=tracking&&!$('adjust').hidden
  if(show&&part!==trackPart)loadTracks(part)
  const w=v.clientWidth,h=v.clientHeight
- const token=[frame,w,h,show,guide,skips,$('showBall').checked?Math.round(v.currentTime*30):-1,$('net').value,v.videoWidth].join('/')
+ const token=[frame,w,h,show,guide,skips,$('showCourt').checked,$('showSpeed').checked,($('showBall').checked||$('showSpeed').checked)?Math.round(v.currentTime*30):-1,$('net').value,v.videoWidth].join('/')
  if(lastDraw===token)return
  lastDraw=token
  const dpr=Math.min(2,window.devicePixelRatio||1)
@@ -292,6 +303,7 @@ function overlay(){
   ctx.beginPath();ctx.moveTo(0,3.6*$('net').value);ctx.lineTo(640,3.6*$('net').value);ctx.stroke();ctx.setLineDash([])
  }
  drawBall()
+ drawScorePreview()
  if(!show)return
  const row=trackData[frame%(60*rate)]
  if(!row)return
@@ -402,6 +414,7 @@ async function endingHint(){
 }
 /* SCORE_UI */
 function highlight(){
+ previewCards=undefined
  lastDraw='';ballControls()
  endingHint()
  const list=$('list')
@@ -472,8 +485,8 @@ function extendClip(start){
  accepted.delete(oldKey)
  const oldVision=vision.get(oldKey),priorBall=ballData(clips[current])
  if(oldVision?.deciderReview||oldVision?.faultReview||priorBall){
-  const updated=oldVision?.faultReview||oldVision?.deciderReview?{...oldVision}:{near:oldVision.near}
-  if(priorBall)updated.ball={paths:priorBall.paths,contacts:priorBall.contacts||[],origin:priorBall.origin??x}
+  const updated={...oldVision}
+  if(priorBall)updated.ball={...priorBall,partial:true,origin:priorBall.origin??x}
   vision.set(key(next),updated)
  }
  decisions=new Map(decisions)
@@ -639,6 +652,7 @@ async function poll(){
     document.querySelector('details').hidden=true
     $('poseNote').textContent=tracking?'Saved cuts and poses loaded.':'Saved cuts loaded without poses. Open the original video separately for tracking.'
     $('tracking').hidden=false
+    archivedBlind=s.archivedBlind??null
     blind=s.blind||null
     rules={...(s.rules||rules),two:true};syncScoreFields()
     decisions=new Map((s.winners||[]).map((w,i)=>[key(clips[i]),w]).filter(([,w])=>w))
@@ -692,7 +706,7 @@ $('finishes').onclick=async()=>{
  download([header,...rows.map((r,i)=>[...r,result.net,...result.rows[i]].join(','))].join('\r\n')+'\r\n','text/csv','.endings.csv')
 }
 $('save').onclick=async()=>{
- const project={version:1,blind,rules,winners:labelsForCuts(),vision:evidenceForCuts(),source:$('name').textContent,duration:dur,clips,current,baseline,extensions:extensionRecords(),
+ const project={version:1,blind:blind??archivedBlind,rules,winners:labelsForCuts(),vision:evidenceForCuts(),source:$('name').textContent,duration:dur,clips,current,baseline,extensions:extensionRecords(),
   position:Math.min(v.currentTime,dur),accepted:clips.flatMap((clip,i)=>accepted.has(key(clip))?[i]:[])}
  if(tracking){
   $('save').disabled=true
@@ -709,11 +723,12 @@ $('save').onclick=async()=>{
  download(JSON.stringify(project),'application/json','.rallyedit')
 }
 $('export').onclick=()=>{
- if(!$('includeScore').checked)return processJob('export',clips)
- if(!hasFormat())return askFormat()
+ const scoring=$('includeScore').checked
+ if(scoring&&!hasFormat())return askFormat()
  try{
-  const cards=scoreCards(labelsForCuts(),boundaries(),rules,rules.firstServer)
-  return processJob('export',{clips,cards})
+  const cards=scoring?scoreCards(labelsForCuts(),boundaries(),rules,rules.firstServer):null
+  const speeds=$('includeSpeed').checked?speedExport():null
+  return processJob('export',{clips,cards,speeds})
  }catch(e){alert(e.message)}
 }
 $('proxy').onclick=$('compat').onclick=()=>processJob('proxy',{})

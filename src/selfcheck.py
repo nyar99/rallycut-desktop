@@ -72,6 +72,10 @@ def check_editor(project):
         state = json.load(client.open(url+'state',timeout=5))
         if state['stage'] != 'ready':
             raise RuntimeError('Recording did not load')
+        request = Request(url+'ball',data=b'[0,1]',headers={'Origin':'http://'+urlsplit(url).netloc})
+        scan = json.load(client.open(request,timeout=15))
+        if scan.get('frames') != 30 or 'court' not in scan or 'speeds' not in scan:
+            raise RuntimeError('Court and ball scan failed: '+str(scan.get('error','unexpected frame count')))
         request = Request(url+'close',data=b'{}',headers={'Origin':'http://'+urlsplit(url).netloc})
         client.open(request,timeout=5).close()
         thread.join(5)

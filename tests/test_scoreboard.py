@@ -20,14 +20,29 @@ class OverlayTests(unittest.TestCase):
         for bad in [[],[None],[dict(self.card,serve='X')],[dict(self.card,names=["a':x=1",'B'])]]:
             with self.assertRaises(ValueError):scoreboard.validate_cards(bad,1)
 
+    def test_speed_alert_has_only_value_and_unit(self):
+        for unit in ('mph', 'km/h'):
+            overlay = scoreboard.speed_overlay([[0, 1, 100]], unit)
+            self.assertEqual(overlay.count('drawtext='), 1)
+            self.assertIn(f"text='100 {unit}'", overlay)
+
+    def test_speed_intervals(self):
+        for rows in ([[0,.9,55],[.7,1,60]],[[0,1.1,50]],[[0,.5,'70']],[[0,.5,-10]]):
+            with self.assertRaises(ValueError):
+                scoreboard.validate_speeds(dict(unit='mph',rows=[rows]),[[0,1]])
+        with self.assertRaises(ValueError):
+            scoreboard.validate_speeds(dict(unit='other',rows=[[]]),[[0,1]])
+
     def test_resume(self):
         with tempfile.TemporaryDirectory() as tmp:
             path=Path(tmp)/'sample.mp4'
             path.touch()
+            speeds=dict(unit='mph',rows=[[[.1,.8,52]]])
             with patch.object(app,'is_hlg',return_value=False),patch.object(app,'encode_section',side_effect=RuntimeError('stop')):
                 with self.assertRaises(RuntimeError):
-                    app.export(path,[[0,1]],False,lambda *_:None,cards=[self.card,self.final])
+                    app.export(path,[[0,1]],False,lambda *_:None,cards=[self.card,self.final],speeds=speeds)
             job=next(Path(tmp).glob('rally-*/Resume.rallycut'))
+            self.assertEqual(json.loads(job.read_text())['speeds'],speeds)
             self.assertEqual(json.loads(job.read_text())['cards'],[self.card,self.final])
 
     def test_names(self):
@@ -41,7 +56,8 @@ class OverlayTests(unittest.TestCase):
             detect.run('-f','lavfi','-i','color=c=white:s=640x360:r=30:d=2',
                        '-c:v','libx264','-pix_fmt','yuv420p',path)
             out=app.export(path,[[0,.7],[1,2]],False,lambda *_:None,
-                           cards=[self.card,self.card,self.final])
+                           cards=[self.card,self.card,self.final],
+                           speeds=dict(unit='km/h',rows=[[],[[.1,.5,90],[.5,.9,100]]]))
             duration,audio=detect.info(out)
             self.assertAlmostEqual(duration,1.7,delta=.1)
             self.assertFalse(audio)

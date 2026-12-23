@@ -52,10 +52,12 @@ def picture_args(src,geometry):
     return ['-vf',vf,'-color_primaries','bt709','-colorspace','bt709',
             '-color_trc','bt709','-color_range','tv']
 
-def encode_section(src, a, b, audio, path, card=None, final=None):
+def encode_section(src, a, b, audio, path, card=None, final=None, speed_filter=None):
     picture=picture_args(src,'pad=ceil(iw/2)*2:ceil(ih/2)*2')
     if card is not None:
         picture[1]+=','+scoreboard.overlay(card,final,b-a)
+    if speed_filter:
+        picture[1]+=','+speed_filter
     args = ['-ss',a,'-i',src,'-t',round(b-a,3),'-map','0:V:0',
             *picture,'-c:v','libx264','-crf','18',
             '-preset','veryfast','-pix_fmt','yuv420p','-threads','6']
@@ -81,7 +83,8 @@ def write_table(table, clips):
         writer.writerow(['section','source_start_seconds','source_end_seconds','duration_seconds'])
         for i,(a,b) in enumerate(clips): writer.writerow([i+1,a,b,round(b-a,3)])
 
-def export(src, clips, audio, progress, previous=None, cards=None):
+def export(src, clips, audio, progress, previous=None, cards=None, speeds=None):
+    scoreboard.validate_speeds(speeds,clips)
     if cards is not None:scoreboard.validate_cards(cards,len(clips)+1)
     stamp = datetime.now().strftime('%Y%m%d-%H%M%S-%f')
     target = src.parent / (src.stem[:85]+' - RallyCut '+stamp+'.mp4')
@@ -93,7 +96,7 @@ def export(src, clips, audio, progress, previous=None, cards=None):
     stat = src.stat()
     plan.write_text(json.dumps(dict(source=src.name,size=stat.st_size,modified=stat.st_mtime_ns,
                                     hlg_to_sdr=is_hlg(src),
-                                    clips=clips,cards=cards)),encoding='utf-8')
+                                    clips=clips,cards=cards,speeds=speeds)),encoding='utf-8')
     print('If interrupted, open this file in RallyCut to resume:',plan)
     listing = tmp/'join.txt'
     parts = [tmp/f'part{i:05}.mkv' for i in range(len(clips))]
@@ -114,11 +117,14 @@ def export(src, clips, audio, progress, previous=None, cards=None):
                     pass
             progress(f'Encoding section {i+1} of {len(clips)}',int(95*i/len(clips)))
             pending = tmp/'encoding.mkv'
-            if cards is None:
-                encode_section(src,a,b,audio,pending)
-            else:
-                final=cards[-1] if i==len(clips)-1 else None
-                encode_section(src,a,b,audio,pending,cards[i],final)
+            options = {}
+            if cards:
+                options['card'] = cards[i]
+                if i==len(clips)-1:
+                    options['final'] = cards[-1]
+            if speeds and speeds['rows'][i]:
+                options['speed_filter'] = scoreboard.speed_overlay(speeds['rows'][i],speeds['unit'])
+            encode_section(src,a,b,audio,pending,**options)
             pending.rename(part)
         progress('Joining sections into one MP4',96)
         merged = tmp/'match.mp4'
@@ -151,14 +157,15 @@ def resume(plan):
     if clips!=data['clips']: raise ValueError('The cut list has changed.')
     # Never mix an older HLG intermediate with tone-mapped sections.
     reuse = folder if data.get('hlg_to_sdr',False)==is_hlg(src) else None
-    return export(src,clips,audio,lambda msg,p:print(f'{p}%  {msg}'),reuse,cards=data.get('cards'))
+    return export(src,clips,audio,lambda msg,p:print(f'{p}%  {msg}'),reuse,cards=data.get('cards'),speeds=data.get('speeds'))
 
 class Project:
     def __init__(self,src,cache):
         self.src,self.cache = src,cache
         self.dur,self.audio = info(src)
-        self.state = dict(name=src.name,duration=self.dur,audio=self.audio,stage='scan',message='Starting',percent=0)
+        self.state = dict(canScanBall=True,name=src.name,duration=self.dur,audio=self.audio,stage='scan',message='Starting',percent=0)
         self.lock = threading.Lock()
+        self.shot_impacts = None
         self.features = None
         self.frames = self.tracks = self.poses = None
         self.net = None
@@ -230,8 +237,8 @@ class Project:
             '-pix_fmt','yuv420p','-c:v','libx264','-preset','veryfast','-threads','6','-crf',24,'-c:a','aac','-movflags','+faststart',self.cache/'view.mp4')
         self.update(stage='ready',proxy=True,message='Preview ready. Export uses the original.',percent=100)
 
-    def write(self,clips,cards=None):
-        path = export(self.src,clips,self.audio,lambda msg,p:self.update(message=msg,percent=p),cards=cards)
+    def write(self,clips,cards=None,speeds=None):
+        path = export(self.src,clips,self.audio,lambda msg,p:self.update(message=msg,percent=p),cards=cards,speeds=speeds)
         self.update(stage='ready',message='Saved MP4 and cut list beside the source file. '+path,percent=100)
         print('Saved',path)
 
@@ -275,6 +282,20 @@ def serve(p, launch, html=None):
                         raise ValueError('Open a saved project first.')
                     p.load_poses(data)
                     return self.reply(dict(net=p.net,coverage=p.state['coverage'],restored=True))
+                if route=='ball':
+                    if p.state['stage']!='ready':
+                        raise ValueError('Wait until the editor is ready.')
+                    clip = validate([data],p.dur)[0]
+                    with p.analysis_lock:
+                        from ball_tracker import scan
+                        if p.audio and p.tracks is not None and p.shot_impacts is None:
+                            try:
+                                p.shot_impacts = (p.features[:2] if p.features is not None
+                                                  else impacts(p.src,lambda _:None))
+                            except RuntimeError:
+                                p.shot_impacts = (np.array([]),np.array([]))
+                        result = scan(p.src,clip,p.tracks,p.shot_impacts)
+                    return self.reply(result)
                 if route=='finish':
                     if p.tracks is None or not isinstance(data,list) or len(data)>10000:
                         raise ValueError('Missing tracks or invalid clip list.')
@@ -303,11 +324,14 @@ def serve(p, launch, html=None):
                         raw=data.get('clips')
                         clips=validate(raw,p.dur)
                         if clips!=raw:raise ValueError('Scoreboard needs one interval per clip.')
-                        cards=scoreboard.validate_cards(data.get('cards'),len(clips)+1)
+                        cards=data.get('cards')
+                        if cards is not None:
+                            scoreboard.validate_cards(cards,len(clips)+1)
+                        speeds=scoreboard.validate_speeds(data.get('speeds'),clips)
                     else:
                         clips=validate(data,p.dur)
-                        cards=None
-                    action = lambda:p.write(clips,cards)
+                        cards=speeds=None
+                    action = lambda:p.write(clips,cards,speeds)
                 elif route=='proxy': action = p.proxy
                 else: return self.send_error(404)
                 with p.lock:
@@ -426,7 +450,8 @@ def restore_edit(plan, src, cache):
             or len(rules['anchors']) > 3 or any(type(t) not in (float, int) or not 0 <= t <= project.dur
                                                 for t in rules['anchors'])):
         raise ValueError('Invalid scoring data.')
-    project.update(winners=winners, vision=vision, rules=rules)
+    # Preserve research metadata without enabling the separate comparison service.
+    project.update(winners=winners, vision=vision, rules=rules, archivedBlind=data.get('blind'))
     if data.get('poses') is not None:
         project.load_poses(data)
     project.update(stage='ready', baseline=baseline, extensions=extensions, restored=True, initial=clips, accepted=indices,

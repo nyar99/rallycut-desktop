@@ -30,7 +30,7 @@ def name_size(name):
     return min(26, int(140 / width))
 
 
-def graphic(card,enable=None):
+def graphic(card,enable=None,speed=None):
     # Units below refer to a 1920 x 1080 broadcast frame.
     filters=[]
     gate='' if not enable else ":enable='"+enable+"'"
@@ -46,6 +46,12 @@ def graphic(card,enable=None):
     def text(label,x,y,size,color='FFFFFF',center=False):
         align='-text_w/2' if center else ''
         filters.append(f"drawtext={font}:text='{label}':expansion=none:fontcolor=0x{color}:fontsize=h*{size}/1080:x=w*{x}/1920{align}:y=h*{y}/1080-text_h/2"+gate)
+    if speed is not None:
+        box(1700,64,168,68,'031321@0.45')
+        box(1696,60,168,68,'0D2849')
+        box(1696,60,168,5,'41E2DB')
+        text(speed,1780,96,34,'BDF943',True)
+        return ','.join(filters)
     box(60,64,328,140,'031321@0.45')
     box(56,60,328,36,'071A32')
     box(56,60,6,36,'41E2DB')
@@ -69,3 +75,28 @@ def overlay(card,final=None,duration=0):
     if not final or final==card:return graphic(card)
     switch=max(.1,duration-min(.8,duration*.18))
     return graphic(card,f'lt(t,{switch:.3f})')+','+graphic(final,f'gte(t,{switch:.3f})')
+
+
+def validate_speeds(data, clips):
+    if data is None:
+        return None
+    if (not isinstance(data,dict) or data.get('unit') not in ('mph','km/h')
+            or not isinstance(data.get('rows'),list) or len(data['rows'])!=len(clips)):
+        raise ValueError('Invalid speed overlay.')
+    for rows,(a,b) in zip(data['rows'],clips):
+        if not isinstance(rows,list) or len(rows)>150:
+            raise ValueError('Invalid speed list.')
+        previous = 0
+        for row in rows:
+            if (not isinstance(row,list) or len(row)!=3
+                    or any(type(n) not in (float,int) for n in row)
+                    or not previous<=row[0]<row[1]<=b-a+.001
+                    or type(row[2]) is not int or not 1<=row[2]<=250):
+                raise ValueError('Invalid speed or timing.')
+            previous = row[1]
+    return data
+
+
+def speed_overlay(rows,unit):
+    return ','.join(graphic(None,f'gte(t,{start:.4f})*lt(t,{end:.4f})',
+                            f'{speed} {unit}') for start,end,speed in rows)

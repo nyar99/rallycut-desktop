@@ -175,6 +175,7 @@ $('finishKind').onchange=()=>{
  vision.set(id,{...vision.get(id),reviewedEnding:$('finishKind').value})
 }
 function showScore(){
+ previewCards=undefined;lastDraw=""
  if(!clips[current])return
  blindProgress()
  const labels=labelsForCuts(),q=boundaries(),w=labels[current]
@@ -244,4 +245,42 @@ function showScore(){
  $('scoreSummary').textContent=labels.filter(Boolean).length+' / '+clips.length+' labeled · '+
   periodNames.flatMap((name,i)=>q[i]<q[i+1]?[name+' '+score(i,q[i+1])]:[]).join(' · ')+
   (useReported&&!blind?' · Estimates assume A won 6–2, 6–3 and split the tiebreaks.':'')
+}
+
+// Reuse the export score sequence while reviewing a fully scored project.
+let previewCards
+function drawScorePreview(){
+ if(skips||!$('includeScore').checked||!ready)return
+ if(previewCards===undefined){
+  try{previewCards=scoreCards(labelsForCuts(),boundaries(),rules,rules.firstServer)}
+  catch{previewCards=null} // A partial score cannot yet be exported.
+ }
+ if(!previewCards)return
+ const t=v.currentTime,i=clips.findIndex(([a,b])=>a<=t&&t<b)
+ if(i<0)return
+ const [a,b]=clips[i],duration=b-a
+ const closing=i===clips.length-1&&t-a>=Math.max(.1,duration-Math.min(.8,duration*.18))
+ const card=previewCards[i+Number(closing)]
+ ctx.save();ctx.scale(1/3,1/3)
+ function box(x,y,w,h,color){
+  ctx.fillStyle=color;ctx.fillRect(x,y,w,h)
+ }
+ function label(value,x,y,size,color,width,center=false){
+  ctx.font='bold '+size+'px Arial';ctx.textBaseline='middle'
+  ctx.fillStyle=color;ctx.textAlign=center?'center':'left'
+  ctx.fillText(value,x,y,width)
+ }
+ box(56,60,328,36,'#071a32');box(56,60,6,36,'#41e2db')
+ label(card.caption,77,78,18,'#9cf6ee',296)
+ for(let k=0;k<2;k++){
+  const y=96+k*52
+  box(56,y,328,52,k?'#102f53':'#0d2849')
+  box(56,y,6,52,k?'#f1f5fe':'#419fff')
+  box(249,y,60,52,'#1b446c');box(309,y,75,52,'#bdf943')
+  label(card.names[k],78,y+26,26,'white',140)
+  if(card.serve==='AB'[k])box(224,y+21,10,10,'#bdf943')
+  label(card.games[k],279,y+26,29,'white',55,true)
+  label(card.points[k],346,y+26,28,'#0a203b',68,true)
+ }
+ ctx.restore()
 }
