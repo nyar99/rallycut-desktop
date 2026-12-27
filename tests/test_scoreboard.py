@@ -26,6 +26,17 @@ class OverlayTests(unittest.TestCase):
             self.assertEqual(overlay.count('drawtext='), 1)
             self.assertIn(f"text='100 {unit}'", overlay)
 
+    def test_type_only_and_combined_alerts(self):
+        rows = [[0, .4, None, 'Serve'], [.4, 1, 50, 'Backhand slice volley']]
+        scoreboard.validate_speeds(dict(unit='mph',rows=[rows]),[[0,1]])
+        overlay = scoreboard.speed_overlay(rows,'mph')
+        self.assertEqual(overlay.count('drawtext='), 3)
+        for label in ('Serve','Backhand slice volley','50 mph'):
+            self.assertIn(f"text='{label}'",overlay)
+        for row in ([0,1,None], [0,1,None,''], [0,1,42,"Serve':x=0"], [0,1,42,[]]):
+            with self.assertRaises(ValueError):
+                scoreboard.validate_speeds(dict(unit='mph',rows=[[row]]),[[0,1]])
+
     def test_speed_intervals(self):
         for rows in ([[0,.9,55],[.7,1,60]],[[0,1.1,50]],[[0,.5,'70']],[[0,.5,-10]]):
             with self.assertRaises(ValueError):
@@ -57,7 +68,7 @@ class OverlayTests(unittest.TestCase):
                        '-c:v','libx264','-pix_fmt','yuv420p',path)
             out=app.export(path,[[0,.7],[1,2]],False,lambda *_:None,
                            cards=[self.card,self.card,self.final],
-                           speeds=dict(unit='km/h',rows=[[],[[.1,.5,90],[.5,.9,100]]]))
+                           speeds=dict(unit='km/h',rows=[[],[[.1,.5,90,'Backhand slice volley'],[.5,.9,None,'Serve']]]))
             duration,audio=detect.info(out)
             self.assertAlmostEqual(duration,1.7,delta=.1)
             self.assertFalse(audio)

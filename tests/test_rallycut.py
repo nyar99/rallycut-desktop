@@ -140,3 +140,18 @@ class EditTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ServeRecoveryTests(unittest.TestCase):
+    def test_sparse_far_serve_needs_correlated_audio(self):
+        tracks = np.zeros((120,2,56))
+        far = tracks[29,1]
+        far[:5] = [304,125,12,36,.34]
+        joints = far[5:].reshape(17,3)
+        joints[[5,6]] = [304,116,.9]
+        joints[9] = [304,112,.85]
+        reviews=[]
+        self.assertEqual(suggest_points(tracks,np.array([5.]),np.array([16.]),20),[])
+        result=suggest_points(tracks,np.array([5.,5.4]),np.array([16.,13.]),20,serve_reviews=reviews)
+        self.assertEqual(result,[[2.75,7.5]])
+        self.assertEqual(reviews,result)

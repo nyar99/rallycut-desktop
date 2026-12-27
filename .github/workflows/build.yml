@@ -19,7 +19,10 @@ jobs:
           python-version: '3.12'
       - run: "python -m pip install --require-hashes --only-binary=:all: -r src/requirements.txt"
       - run: "python -m pip install --only-binary=:all: pyinstaller==6.16.0"
+      - run: node tests/test_scoreline.cjs
       - run: node tests/test_format.cjs
+      - run: node tests/test_fault.cjs
+      - run: node tests/test_opening.cjs
       - run: python -m unittest discover -s tests
       - run: python build.py
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

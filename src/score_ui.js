@@ -65,6 +65,13 @@ function scoreCards(labels,q,rules,firstServer=''){
  cards.push(card())
  return cards
 }
+function receiverAt(labels,q,rules,index){
+ if(!rules.firstServer||!rules.formatConfirmed||labels.slice(0,index).includes(''))return ''
+ try{
+  const server=scoreCards(labels.slice(0,index+1).map((w,i)=>i===index?'-':w),q,rules,rules.firstServer)[index].serve
+  return server==='A'?'B':server==='B'?'A':''
+ }catch{return ''}
+}
 function hasFormat(){
  return rules.formatConfirmed&&['ad','no-ad'].includes(rules.gameMode)&&['7','10','open','none'].includes(rules.setBreak)
 }
@@ -101,7 +108,56 @@ $('jumpServe').onclick=$('secondAttempt').onclick=()=>{
 }
 const periodFields=['set2','tb1','tb2']
 const periodNames=['Set 1','Set 2','TB 1','TB 2']
+let inferenceCache
+function sequenceEvidence(){
+ return serveSequences(clips,clips.map(c=>{
+  const b=ballData(c)
+  return b&&!b.partial&&b.signals||{}
+ }))
+}
+function currentInference(){
+ if(blind||!rules.scoreline||!hasFormat())return null
+ const manual=manualLabels()
+ const obs=sequenceEvidence().map((signals,i)=>{
+  const c=clips[i]
+  if(secondServe(i))return {...signals,serveReview:true}
+  return vision.get(key(c))?.serveReview?{...signals,serveReview:true}:signals
+ })
+ const token=JSON.stringify([obs,manual,rules.scoreline,rules.gameMode,rules.setBreak,rules.firstServer])
+ if(inferenceCache?.token===token)return inferenceCache
+ try{
+  const target=parseResult(rules.scoreline)
+  if(!obs.some(o=>Number.isFinite(o.nearWin)))throw Error('Scan the ball first.')
+  const rows=inferScoreline(obs,target,rules,manual)
+  const auto=rows.filter(r=>r.action==='auto').length
+  const confirm=rows.filter(r=>r.action==='confirm').length
+  const needed=rows.length-auto-manual.filter(Boolean).length
+  const modeled=obs.filter(o=>o.model==='ending-v1').length
+  inferenceCache={token,rows,status:'Rally classifier · '+modeled+'/'+obs.length+' clips · '+auto+' automatic · '+needed+' to review ('+confirm+' suggested)'}
+ }catch(e){inferenceCache={token,error:e.message}}
+ return inferenceCache
+}
+$('inferResult').onclick=()=>{
+ if(!hasFormat())return askFormat()
+ if(!rules.firstServer)return alert('Select First server in the export settings.')
+ const scoreline=$('resultInput').value.trim()
+ try{parseResult(scoreline)}catch(e){return alert(e.message)}
+ remember()
+ rules={...rules,scoreline}
+ buttons();highlight()
+ if(currentInference()?.rows)$('missing').click()
+}
+$('stopInference').onclick=()=>{
+ remember()
+ rules={...rules,scoreline:''}
+ syncScoreFields();buttons();highlight()
+}
 function boundaries(){
+ const rows=currentInference()?.rows
+ if(rows){
+  const second=rows.findIndex(r=>r.set===2),n=clips.length
+  return [0,second<0?n:second,n,n,n]
+ }
  // Anchor periods to source time so deleting earlier clips doesn't shift the score.
  return [0,...periodFields.map((_,i)=>{
   const index=clips.findIndex(([,end])=>end>rules.anchors[i])
@@ -113,7 +169,7 @@ $('applyScore').onclick=()=>{
  if(starts.some((n,i)=>!Number.isInteger(n)||n<2||n>clips.length+1||
    (i&&n<=clips.length&&starts[i-1]>=n)))return alert('Enter increasing first clip numbers, leaving later periods blank if unknown.')
  remember()
- rules={...rules,anchors:starts.filter(n=>n<=clips.length).map(n=>clips[n-1][0]),two:true}
+ rules={...rules,scoreline:"",anchors:starts.filter(n=>n<=clips.length).map(n=>clips[n-1][0]),two:true}
  buttons();highlight()
 }
 $('missing').onclick=()=>{
@@ -126,6 +182,18 @@ $('multi').onclick=()=>{
  acceptDecision(w)
 }
 for(const [id,w] of [['winA','A'],['winB','B'],['noPoint','-']])$(id).onclick=()=>acceptDecision(w)
+$('fault').onclick=()=>{
+ if(!ready||skips||!clips[current])return
+ if(!hasFormat())return askFormat()
+ if(!secondServe(current))return acceptDecision('-','First fault')
+ let w=receiverAt(labelsForCuts(),boundaries(),rules,current)
+ if(!w){
+  const server=prompt('Who double-faulted? Enter A ('+(rules.playerA||'Player A')+') or B ('+(rules.playerB||'Player B')+').')?.trim().toUpperCase()
+  if(!['A','B'].includes(server))return
+  w=server==='A'?'B':'A'
+ }
+ acceptDecision(w,'Double fault')
+}
 $('confirmPick').onclick=()=>{
  const pick=$('confirmPick')
  if(!pick.hidden&&pick.value)acceptDecision(pick.value)
@@ -182,8 +250,34 @@ function showScore(){
  const k=q.findIndex(n=>n>current)-1
  const configured=hasFormat()
  $('formatButton').textContent=configured?(rules.gameMode==='ad'?'Advantage':'No-ad')+' · Edit':'Set match format'
+ const inference=currentInference(),estimate=inference?.rows?.[current]
+ $('inferResult').disabled=!!blind||!ready
+ $('stopInference').hidden=!rules.scoreline
+ if(!skips)for(const [i,el] of Array.from($('list').children).entries()){
+  const button=el.children[0],row=inference?.rows?.[i]
+  if(row?.action==='auto'){
+   button.dataset.auto='1'
+   button.textContent=row.pick+'*'
+   button.title='Automatic winner · click to review'
+  }else if(button?.dataset.auto){
+   delete button.dataset.auto
+   button.textContent='▶'
+   button.title='Play this section'
+   if(accepted.has(key(clips[i])))markAccepted(el,i)
+  }
+ }
+ $('inferenceStatus').textContent=inference?.error||inference?.status||''
  const useReported=false
  const data=vision.get(key(clips[current]))
+ $('fault').hidden=!!blind
+ const receiver=receiverAt(labels,q,rules,current)
+ const name=k=>{
+  const text=rules['player'+k]?.trim()
+  return text?text.charAt(0).toUpperCase()+text.slice(1):'Player '+k
+ }
+  $('fault').title=secondServe(current)?(receiver?'Second fault awards the point to '+name(receiver):'Record a second fault'):'Record the first fault without changing the score'
+ $('noPoint').textContent='No point'
+ $('noPoint').title='Keep without scoring, for example a replay'
  $('deciderNote').hidden=!useReported||!data?.deciderReview
  if(useReported&&data?.deciderReview){
   const projected=labels.slice(0,q[1])
@@ -197,8 +291,8 @@ function showScore(){
  $('sequence').value=w.length>1?w:''
  $('finishLabel').hidden=!rules.collectEndings
  $('finishKind').value=data?.reviewedEnding||''
- $('winB').textContent=rules.playerB?'B · '+rules.playerB:'B won'
- $('winA').textContent=rules.playerA?'A · '+rules.playerA:'A won'
+ $('winB').textContent=name('B')+' won'
+ $('winA').textContent=name('A')+' won'
 
  function score(period,end){
   if(!configured)return 'Choose match format'
@@ -210,16 +304,16 @@ function showScore(){
   if(period>=2)return r.p.join('–')
   return r.games.join('–')+' games'+(r.ended?'':' · '+pointText(r.p,rules.gameMode))
  }
- $('scoreLine').textContent=periodNames[k]+' · '+score(k,current+(w?1:0))
+ $('scoreLine').textContent=periodNames[k]+' · '+score(k,current)
  let model=null
- if(configured&&!blind&&!w&&!data?.faultReview){
+ if(configured&&!blind&&!inference&&!w&&!data?.faultReview&&!data?.serveReview){
   if(useReported&&q[2]<clips.length){
    model=winnerEstimate(evidenceForCuts(),clips,labels,q,k,current,rules.two)
   }else if(data){
    model={video:pointEvidence(evidenceForCuts(),clips,labels).probabilities[current]}
   }
  }
- const pick=suggestedWinner(model)
+ const pick=estimate?.action==='confirm'?estimate.pick:suggestedWinner(model)
  for(const [id,word] of [['winA','A'],['winB','B'],['noPoint','-']]){
   $(id).setAttribute('aria-pressed',(w||pick)===word)
   $(id).classList.toggle('suggested',pick===word)
@@ -228,10 +322,19 @@ function showScore(){
  $('confirmPick').value=pick
  $('confirmPick').textContent=pick?'Confirm '+pick+' & next':''
  const hints=[]
- if(w)hints.push(w==='-'?'No point':'Recorded '+w)
+ const event=!blind&&!w&&sequenceEvidence()[current]?.serveEvent
+ if(event==='first fault')hints.push('Likely first fault · review and press Fault')
+ else if(event==='double fault'&&secondServe(current))hints.push('Likely double fault · press Fault to confirm'+(receiver?' for '+name(receiver):''))
+ else if(event==='double fault')hints.push('Possible double fault · check the previous serve')
+ else if(secondServe(current)&&!w)hints.push(receiver?'Another fault gives '+name(receiver)+' the point':'Another fault gives the receiver the point')
+ else if(estimate?.action==='auto')hints.push('Automatic '+w+' · choose a winner to override')
+ else if(estimate?.action==='check')hints.push('Check for a missing point or non-scoring clip')
+ else if(w)hints.push(w==='-'?(isFirstFault(current)?'First fault':'No point'):
+   (data?.reviewedEnding==='Double fault'?'Double fault · ':'')+(w.length===1?name(w)+' won':'Recorded '+w))
  else if(!configured)hints.push('Choose the rules before scoring')
- else if(pick)hints.push('Suggested '+pick)
- else hints.push('Pick winner to accept & play next')
+ else if(pick)hints.push('Suggested winner · '+name(pick))
+ else hints.push('Choose the winner to play the next point')
+ if(estimate&&['auto','confirm'].includes(estimate.action))hints.push((100*estimate.confidence).toFixed(1)+'% model estimate')
  const court=configured&&expectedCourt(labels.slice(q[k],current),k>=2,rules.two,rules.singleSet,rules.gameMode,rules.setBreak)
  if(court)hints.push('Serve '+court)
  if(data?.near)hints.push('Near '+data.near)

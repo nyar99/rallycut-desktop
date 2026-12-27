@@ -33,7 +33,7 @@ for filename in ['README.md','LICENSE']:
 args = [sys.executable,'-m','PyInstaller','--noconfirm','--clean','--onedir','--windowed',
         '--name','RallyCut','--exclude-module','imageio_ffmpeg','--exclude-module','sympy',
         '--collect-binaries','onnxruntime','--log-level','WARN']
-for name in ['ball_weights.npz','editor.html','score_ui.js','winner.js','ball_ui.js','yolov8n-pose.onnx']:
+for name in ['ball_weights.npz','editor.html','score_ui.js','winner.js','scoreline.js','ball_ui.js','yolov8n-pose.onnx']:
     args += ['--add-data', 'src/'+name+':.']
 if mac:
     args += ['--osx-bundle-identifier','app.rallycut.desktop']

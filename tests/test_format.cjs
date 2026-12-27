@@ -48,3 +48,27 @@ assert.deepEqual(partial.at(-1).points,['2','1'])
 assert.deepEqual(partial.at(-1).games,['6','6'])
 assert.throws(()=>scoreCards([''],[0,1],rules))
 assert.throws(()=>scoreCards(['A'],[0,1],{}))
+const receiver=Function(source.split('function hasFormat')[0]+'return receiverAt')()
+const attempts=[...'B-AB-B-BB-A']
+const scoring={...rules,firstServer:'A'}
+const q=[0,11,11,11,11]
+assert.equal(receiver(attempts,q,scoring,5),'B')
+assert.equal(receiver(attempts,q,scoring,10),'A')
+assert.equal(receiver(['','-'],[0,2,2,2,2],scoring,1),'')
+const cards=scoreCards(attempts,q,scoring,'A')
+assert.deepEqual(cards[9],cards[10])
+assert.deepEqual(cards[11].points,['15','15'])
+assert.deepEqual(cards[11].games,['0','1'])
+
+// Selecting a scored clip must exclude its result, even on game point.
+const reviewScore=Function('labels','current','rules',`
+ const configured=true,q=[0,labels.length],k=0,periodNames=['Set 1'],w=labels[current]
+ const line={},$=()=>line
+ ${source.split('function hasFormat')[0]}
+ ${source.slice(source.indexOf(' function score(period,end)'),source.indexOf(' let model=null',source.indexOf(' function score(period,end)')))}
+ return line.textContent
+`)
+assert.equal(reviewScore(['B'],0,rules),'Set 1 · 0–0 games · 0–0')
+assert.equal(reviewScore(['AAA','-','A'],2,rules),'Set 1 · 0–0 games · 40–0')
+assert.equal(reviewScore(['AAAA','B'],1,rules),'Set 1 · 1–0 games · 0–0')
+assert.equal(reviewScore(['AAABBB',''],1,rules),'Set 1 · 0–0 games · Deuce')

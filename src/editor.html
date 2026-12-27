@@ -63,7 +63,12 @@ section{min-width:0}
 #review .row{gap:6px;flex-wrap:wrap;margin-top:6px}
 #review button{padding:7px 10px}
 #accept,#confirmPick{flex:1}
-#confirmPick:not([hidden])~#accept{display:none}
+#review .scoring{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin:9px 0}
+#review .scoring button{min-width:0;overflow-wrap:anywhere;white-space:normal;padding:10px 6px}
+#fault{grid-column:1/-1}
+#advancedReview{margin-top:8px;padding:6px 9px;background:transparent;border-radius:7px}
+#advancedReview summary{font-size:13px;color:#406258}
+#advancedReview .row{flex-wrap:wrap}
 #review #skipPick{font-size:12px;padding:3px 6px;background:transparent;border:none;text-decoration:underline}
 #scoreLine{font-size:16px;font-weight:650;margin:7px 0 2px;font-variant-numeric:tabular-nums}
 #winA,#winB{flex:1;font-size:15px}
@@ -136,10 +141,10 @@ section{min-width:0}
 <span id="ballActions"></span><button id="scanBall" hidden>Scan clip</button><button id="scanAll" hidden>Scan all</button>
 </div>
 <div id="speedPanel" class="row" hidden>
-<label title="Estimated speed just after racquet contact"><input id="showSpeed" type="checkbox" checked>Shot speed</label>
-<label title="Include lower-confidence estimates from audio timing and player positions in preview and MP4. CSVs always include all estimates."><input id="includeTiming" type="checkbox" checked>Timing estimates</label>
+<label title="Show supported shot types and estimated speeds at contact"><input id="showSpeed" type="checkbox" checked>Shot details</label>
 <select id="speedUnit" aria-label="Speed units"><option>mph</option><option>km/h</option></select>
 <select id="shotList" aria-label="Detected hits and speeds for this clip"></select>
+<select id="correctStroke" aria-label="Correct shot type" title="Override the predicted shot. Save the project to keep corrections."><option value="">Set shot type</option></select>
 <button id="replayShot">Replay shot</button>
 <small id="speedNote"></small><button id="speedCSV" class="push">Speeds CSV</button><button id="hitsCSV" hidden>Hits CSV</button>
 </div>
@@ -156,7 +161,11 @@ section{min-width:0}
 </div>
 <div class="muted" id="tips"></div>
 <details id="settingsScore"><summary>Score settings</summary>
-<div class="row"><small>First clip of each period. Leave unknown starts blank. Separate post-match tiebreaks go to 10. All tiebreaks require a two-point lead.</small></div>
+<div class="row"><label>Final score, A first <input id="resultInput" maxlength="32" placeholder="6-2 6-3"></label>
+<button id="inferResult">Infer score</button><button id="stopInference" hidden>Turn off</button></div>
+<small id="inferenceStatus" role="status"></small>
+<div class="row"><small>Choose First server and use Scan all with player tracking to run the rally classifier. For an unfinished tiebreak use 6-6(2-1). Exclude post-match tiebreaks.</small></div>
+<div class="row"><small>Manual mode (Apply turns inference off). First clip of each period. Leave unknown starts blank. Separate post-match tiebreaks go to 10. All tiebreaks require a two-point lead.</small></div>
 <div class="row"><label>Set 2 <input type="number" min="2" id="set2"></label>
 <label>TB 1 <input type="number" min="2" id="tb1"></label>
 <label>TB 2 <input type="number" min="2" id="tb2"></label>
@@ -185,15 +194,22 @@ section{min-width:0}
 <div id="metrics"></div><button hidden id="exportTest">Download comparison</button>
 </div>
 <div id="deciderNote" hidden style="padding:6px 0;color:#79430a;font-size:13px"><b>Restored · Game 4 deciding point</b><br><span id="auditResult"></span> <button id="jumpServe">Play second serve</button></div>
-<div id="faultNote" hidden style="padding:6px 0;color:#79430a;font-size:13px"><b>Possible double fault</b> · Both serves restored. If A double-faulted, choose B.<br><button id="secondAttempt">Play second serve</button></div><small id="hint"></small> <button hidden id="skipPick">Leave unscored</button>
+<div id="faultNote" hidden style="padding:6px 0;color:#79430a;font-size:13px"><b>Possible double fault</b> · Both serves restored. If A double-faulted, choose B.<br><button id="secondAttempt">Play second serve</button></div><small id="hint"></small>
 <label id="finishLabel" hidden>Ending
 <select id="finishKind"><option value="">Unlabeled</option><option>Winner</option><option>Net</option><option>Long</option><option>Wide</option><option>Double fault</option><option>Other</option><option>Unclear</option></select></label>
-<div class="row"><button class="dark" id="winA">A won</button><button class="dark" id="winB">B won</button><button id="noPoint" title="Keep the footage without counting a point">No point</button></div>
-<div class="row"><button id="replay">▶ Play</button><button hidden id="confirmPick" class="dark"></button><button id="accept" class="dark">Accept &amp; next</button><button id="reject">Remove</button></div>
+<div class="scoring">
+<button class="dark" id="winA">Player A won</button><button class="dark" id="winB">Player B won</button>
+<button id="fault">Fault</button>
+</div>
+<div class="row"><button id="replay">▶ Play</button><button id="accept">Accept &amp; next</button><button id="reject">Remove</button></div>
 <div class="row extend">
 <button id="earlier" title="Extend the start and replay the clip">← Start 1s earlier</button>
 <button id="later" title="Extend the end and replay the last few seconds">End 1s later →</button>
 </div>
+<details id="advancedReview"><summary>Advanced</summary>
+<div class="row"><button id="noPoint">No point</button></div>
+<div class="row"><button hidden id="confirmPick"></button><button hidden id="skipPick">Leave unscored</button></div>
+</details>
 </div>
 <div id="list"></div>
 <small>Click times to select a range. All kept clips export, including unreviewed clips.</small></div>
@@ -201,11 +217,13 @@ section{min-width:0}
 </div>
 <div class="row" id="scoreExport">
 <label><input type="checkbox" id="includeScore">Scoreboard in MP4</label>
-<label title="Top right, in the selected speed unit"><input type="checkbox" id="includeSpeed" checked>Shot speed in MP4</label>
+<label title="Top right, in the selected speed unit"><input type="checkbox" id="includeSpeed" checked>Shot details in MP4</label>
 <label>Player A<input type="text" maxlength="12" id="nameA" placeholder="Player A"></label>
+<label><input type="checkbox" id="leftA">A left-handed</label>
 <label>Player B<input type="text" maxlength="12" id="nameB" placeholder="Player B"></label>
+<label><input type="checkbox" id="leftB">B left-handed</label>
 <label>First server<select id="firstServer"><option value="">Hide marker</option><option value="A">Player A</option><option value="B">Player B</option></select></label>
-<small>Score top left · Estimated speed top right when available.</small>
+<small>Score top left · Shot type and speed appear independently at top right when supported.</small>
 </div>
 <footer><div class="stat"><small>Original</small><span id="original">–</span></div><div class="stat"><small>Edited</small><span id="edited">–</span></div><div class="stat"><small>Removed</small><span id="removed">–</span></div><button id="finishes" hidden>Clip endings CSV</button><button id="feedback" hidden>Extension CSV</button><button class="push" id="save">Save project</button><button class="primary" id="export">Export MP4</button></footer>
 <div class="row muted">Files stay on this computer. The new MP4 and CSV go beside your original. Keep RallyCut open until export finishes.<button id="compat" class="push">Make preview copy</button></div>
@@ -355,34 +373,70 @@ function normalize(arr){
  return out
 }
 // Match review decisions to exact ranges so changed cuts need another look.
+/* SCORELINE */
 /* WINNER_MODEL */
 function syncScoreFields(){
+ for(const id of ['leftA','leftB'])$(id).checked=!!rules[id]
  $('nameA').value=rules.playerA||''
  $('nameB').value=rules.playerB||''
  $('includeScore').checked=!!rules.scoreOverlay
+ $('resultInput').value=rules.scoreline||''
  $('firstServer').value=rules.firstServer||''
  for(const [i,name] of [[1,rules.playerA],[2,rules.playerB]]){
   $('firstServer').options[i].textContent=name||('Player '+(i===1?'A':'B'))
  }
 }
 function storeScoreFields(){
- rules={...rules,playerA:$('nameA').value.trim(),playerB:$('nameB').value.trim(),
+ rules={...rules,leftA:$('leftA').checked,leftB:$('leftB').checked,playerA:$('nameA').value.trim(),playerB:$('nameB').value.trim(),
         scoreOverlay:$('includeScore').checked,firstServer:$('firstServer').value}
  syncScoreFields()
- if(ready&&clips[current])showScore()
+ if(ready&&clips[current]){showScore();ballControls()}
 }
-for(const id of ['nameA','nameB','includeScore','firstServer'])$(id).onchange=storeScoreFields
+for(const id of ['nameA','nameB','includeScore','firstServer','leftA','leftB'])$(id).onchange=storeScoreFields
 let decisions=new Map(), vision=new Map(), rules={anchors:[],two:true}
-const labelsForCuts=()=>clips.map(c=>decisions.get(key(c))||'')
+const manualLabels=()=>clips.map(c=>decisions.get(key(c))||'')
+function reviewCount(){
+ return clips.filter(c=>!accepted.has(key(c))).length
+}
+function isFirstFault(i){
+ if(!clips[i])return false
+ const k=key(clips[i])
+ return decisions.get(k)==='-'&&vision.get(k)?.reviewedEnding==='First fault'
+}
+function secondServe(i){
+ return isFirstFault(i-1)&&!rules.anchors?.some(t=>t>=clips[i-1][1]&&t<clips[i][1])
+}
+function restoreLegacyFaults(){
+ // Previous versions stored the pending serve on the second clip.
+ for(const [first,next] of rules.servePairs||[]){
+  if(decisions.get(first)==='-'&&(rules.secondServes?.includes(next)||vision.get(next)?.reviewedEnding==='Double fault'))
+   vision.set(first,{...vision.get(first),reviewedEnding:'First fault'})
+ }
+ delete rules.servePairs
+ delete rules.secondServes
+}
+
+function labelsForCuts(){
+ const rows=currentInference()?.rows
+ return manualLabels().map((w,i)=>w||(rows?.[i].action==='auto'?rows[i].pick:''))
+}
 const evidenceForCuts=()=>clips.map(c=>vision.get(key(c))||null)
 let baseline=[]
 let accepted=new Set(),current=-1,extensions=new Map()
 const key=clip=>clip.join(',')
 function remember(){
- historyStack.push({clips,accepted,current,skips,extensions,baseline,decisions,rules})
+ historyStack.push({clips,accepted,current,skips,extensions,baseline,decisions,rules,endings:clips.map(c=>vision.get(key(c))?.reviewedEnding)})
  if(historyStack.length>100)historyStack.shift()
 }
 function pending(start){
+ if(currentInference()?.rows){
+  const labels=labelsForCuts()
+  for(let n=0;n<clips.length;n++){
+   const i=(start+n)%clips.length
+   if(!labels[i])return i
+  }
+  return -1
+ }
  for(let n=0;n<clips.length;n++){
   const i=(start+n)%clips.length
   if(!accepted.has(key(clips[i])))return i
@@ -390,10 +444,12 @@ function pending(start){
  return -1
 }
 function selectClip(i,playNow){
+ if(i!==current)$('advancedReview').open=false
  stop()
  current=i
  const [x,y]=clips[i]
- a=x;b=y;v.currentTime=x
+ a=x;b=y
+ v.currentTime=x
  paint();highlight()
  if(playNow){mode='single';stopAt=y;play()}
 }
@@ -425,10 +481,10 @@ function highlight(){
  const row=list.children[current]
  const original=extensions.get(key(clips[current]))
  const note=original?' · Extended '+seconds(original[0]-clips[current][0]+clips[current][1]-original[1])+'s':''
- const complete=accepted.size===clips.length
- $('progress').textContent=(row?'Clip '+(current+1)+' of '+clips.length+' · ':'')+
-   (complete?'All clips reviewed':accepted.size+' accepted')+note
- $('accept').textContent=complete?'Reviewed ✓':accepted.has(key(clips[current]))?'Next unreviewed':accepted.size+1===clips.length?'Accept only':'Accept only →'
+ const remaining=reviewCount(),complete=remaining===0
+ $('progress').textContent='Clip '+(current+1)+' of '+clips.length+(secondServe(current)?' · Second serve':'')+
+   ' · '+(complete?'All reviewed':remaining+' left')+note
+ $('accept').textContent=complete?'Reviewed ✓':accepted.has(key(clips[current]))?'Next unreviewed':remaining===1?'Accept only':'Accept only →'
  if(!row)return
  row.classList.add('current')
  // Scroll only the queue, never the video or the page.
@@ -442,15 +498,25 @@ function advance(start){
  else{stop();highlight()}
 }
 $('accept').onclick=()=>acceptDecision('')
-function acceptDecision(winner){
+function acceptDecision(winner,ending=''){
  if(!ready||skips||!clips[current])return
  if(winner&&winner!=='-'&&!hasFormat()){askFormat();return}
  const k=key(clips[current])
- if(!accepted.has(k)||winner&&decisions.get(k)!==winner){
+ const oldEnding=vision.get(k)?.reviewedEnding
+ const wasFault=oldEnding==='First fault'||oldEnding==='Double fault'
+ if(!accepted.has(k)||winner&&(decisions.get(k)!==winner||((ending||wasFault)&&oldEnding!==ending))){
   remember()
   accepted=new Set(accepted).add(k)
-  if(winner)decisions=new Map(decisions).set(k,winner)
-  markAccepted($('list').children[current])
+  if(winner){
+   decisions=new Map(decisions).set(k,winner)
+   if(ending||wasFault)vision.set(k,{...vision.get(k),reviewedEnding:ending})
+  }
+  render()
+ }
+ if(ending==='First fault'){
+  if(current+1<clips.length)selectClip(current+1,true)
+  else{stop();highlight()}
+  return
  }
  if(inTest(clips[current])&&testReview().every(([,w])=>w)){
   stop();highlight();return
@@ -484,7 +550,7 @@ function extendClip(start){
  const oldKey=key(clips[current])
  accepted.delete(oldKey)
  const oldVision=vision.get(oldKey),priorBall=ballData(clips[current])
- if(oldVision?.deciderReview||oldVision?.faultReview||priorBall){
+ if(oldVision?.deciderReview||oldVision?.faultReview||oldVision?.serveReview||priorBall){
   const updated={...oldVision}
   if(priorBall)updated.ball={...priorBall,partial:true,origin:priorBall.origin??x}
   vision.set(key(next),updated)
@@ -510,6 +576,12 @@ function removeClip(i){
  change(clips.filter((_,n)=>n!==i))
  advance(i)
 }
+function flagServes(result){
+ for(const c of result.serveReviews||[]){
+  const k=key(c)
+  vision.set(k,{...vision.get(k),serveReview:true})
+ }
+}
 function change(next,save=true,recalculated=false){
  stop();if(save)remember()
  clips=normalize(next)
@@ -526,7 +598,7 @@ function buttons(){
  for(const id of ['save','apply','markIn','markOut','proxy','compat'])$(id).disabled=!ready
  for(const id of ['preview','export'])$(id).disabled=!ready||!clips.length
  for(const id of ['add','subtract'])$(id).disabled=!ready||a==null||b==null||b-a<.05
- for(const id of ['accept','secondAttempt','nextFault','confirmPick','skipPick','reject','replay','winA','winB','noPoint','multi','missing','applyScore'])$(id).disabled=!ready||current<0||(id==='accept'&&accepted.size===clips.length)
+ for(const id of ['accept','secondAttempt','nextFault','confirmPick','skipPick','reject','replay','winA','winB','fault','noPoint','multi','missing','applyScore'])$(id).disabled=!ready||current<0||(id==='accept'&&(reviewCount()===0))
  const [left,right]=extensionLimits()
  $('earlier').disabled=!ready||!clips[current]||clips[current][0]<=left
  $('later').disabled=!ready||!clips[current]||clips[current][1]>=right
@@ -559,7 +631,11 @@ function render(){
   let el=document.createElement('div');el.className='clip'
   el.innerHTML='<button class="play" title="Play this section">▶</button><button class="time">'+fmt(x,true)+' – '+fmt(y,true)+'</button><button class="toggle push">'+(skips?'Restore':'Remove')+'</button>'
   if(!skips&&vision.get(key(clips[i]))?.deciderReview)el.children[1].textContent+=' · Game 4'
+  if(!blind&&!skips&&vision.get(key(clips[i]))?.serveReview)el.children[1].textContent+=' · Serve'
   if(!blind&&!skips&&vision.get(key(clips[i]))?.faultReview)el.children[1].textContent+=' · DF?'
+  if(!skips&&isFirstFault(i))el.children[1].textContent+=' · Fault'
+  else if(!skips&&vision.get(key(clips[i]))?.reviewedEnding==='Double fault')el.children[1].textContent+=' · Double fault'
+  else if(!skips&&secondServe(i))el.children[1].textContent+=' · 2nd'
   if(!skips&&accepted.has(key(clips[i])))markAccepted(el,i)
   el.children[0].onclick=()=>{if(!skips)return selectClip(i,true);stop();mode='single';stopAt=y;v.currentTime=x;play()}
   el.children[1].onclick=()=>{if(!skips)return selectClip(i,false);stop();a=x;b=y;v.currentTime=x;paint()}
@@ -596,6 +672,10 @@ $('undo').onclick=()=>{
  const previous=historyStack.pop()
  baseline=previous.baseline
  decisions=previous.decisions;rules=previous.rules;syncScoreFields()
+ previous.clips.forEach((c,i)=>{
+  const k=key(c),row=vision.get(k)
+  if(row&&row.reviewedEnding!==previous.endings[i])vision.set(k,{...row,reviewedEnding:previous.endings[i]})
+ })
  extensions=previous.extensions
  clips=previous.clips;accepted=previous.accepted;current=previous.current;skips=previous.skips
  a=b=null;message('');render()
@@ -627,7 +707,7 @@ $('apply').onclick=async()=>{
  ready=false;buttons();message('Recalculating cuts…')
  try{
   const result=await post('suggest',[$('mode').value,+$('sensitivity').value,...nums,+$('net').value])
-  setupTracking(result);$('adjust').hidden=true;ready=true;change(result.clips,true,true)
+  flagServes(result);setupTracking(result);$('adjust').hidden=true;ready=true;change(result.clips,true,true)
  }finally{ready=true;buttons()}
 }
 async function poll(){
@@ -647,9 +727,9 @@ async function poll(){
    for(const opt of $('mode').options){
     opt.disabled=(!s.audio&&['players','both','sound'].includes(opt.value))||(!tracking&&['points','players','pose'].includes(opt.value))
    }
-   change(s.initial,false)
+   flagServes(s);change(s.initial,false)
    if(s.restored){
-    document.querySelector('details').hidden=true
+    document.querySelector('details:not(#settingsScore)').hidden=true
     $('poseNote').textContent=tracking?'Saved cuts and poses loaded.':'Saved cuts loaded without poses. Open the original video separately for tracking.'
     $('tracking').hidden=false
     archivedBlind=s.archivedBlind??null
@@ -660,6 +740,7 @@ async function poll(){
     accepted=new Set(s.accepted.map(i=>key(clips[i])))
     extensions=new Map((s.extensions||[]).map(([i,original])=>[key(clips[i]),original]))
     baseline=s.baseline||clips
+    restoreLegacyFaults()
     current=s.current
     const seekSaved=()=>{v.currentTime=s.position}
     if(v.readyState)seekSaved()
@@ -706,7 +787,7 @@ $('finishes').onclick=async()=>{
  download([header,...rows.map((r,i)=>[...r,result.net,...result.rows[i]].join(','))].join('\r\n')+'\r\n','text/csv','.endings.csv')
 }
 $('save').onclick=async()=>{
- const project={version:1,blind:blind??archivedBlind,rules,winners:labelsForCuts(),vision:evidenceForCuts(),source:$('name').textContent,duration:dur,clips,current,baseline,extensions:extensionRecords(),
+ const project={version:1,blind:blind??archivedBlind,rules,winners:clips.map(c=>decisions.get(key(c))||''),vision:evidenceForCuts(),source:$('name').textContent,duration:dur,clips,current,baseline,extensions:extensionRecords(),
   position:Math.min(v.currentTime,dur),accepted:clips.flatMap((clip,i)=>accepted.has(key(clip))?[i]:[])}
  if(tracking){
   $('save').disabled=true
@@ -726,6 +807,7 @@ $('export').onclick=()=>{
  const scoring=$('includeScore').checked
  if(scoring&&!hasFormat())return askFormat()
  try{
+  if(scoring&&currentInference()?.error)throw Error(currentInference().error)
   const cards=scoring?scoreCards(labelsForCuts(),boundaries(),rules,rules.firstServer):null
   const speeds=$('includeSpeed').checked?speedExport():null
   return processJob('export',{clips,cards,speeds})

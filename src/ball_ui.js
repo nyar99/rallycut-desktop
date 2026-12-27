@@ -18,6 +18,7 @@ function ballControls(){
  if(d?.version===1){
   info.textContent=(d.court?'Court found':'Court missing')+' · '+(d.partial?'Rescan extended clip':Math.round(100*d.observed/d.frames)+'% of frames tracked')
   if(d.poseFilter)info.textContent+=' · Pose filter on'
+  if(!d.partial&&d.signals?.model==='ending-v1')info.textContent+=' · Rally classifier on'
   info.title='Frames with a ball detection, including possible false detections. '+(d.poseFilter?'Uses available player and wrist positions to reduce false tracks.':'Scan with poses loaded to filter player movement.')
  }else if(!d) info.textContent='Scan to locate the court and ball'
  if(clip[1]-clip[0]>60)info.textContent+=' · Scan limit 60 s per clip'
@@ -62,11 +63,17 @@ async function scanClips(queue){
    const k=key(range)
    const ball=await post('ball',range)
    if(!clips.some(c=>key(c)===k))continue
+   const previous=ballData(range)
+   for(const h of ball.hits||[]){
+    const old=previous?.hits?.find(o=>o.end===h.end&&o.correction&&
+      Math.abs((previous.origin-ball.origin)*30+o.frame-h.frame)<=2)
+    if(old)h.correction=old.correction
+   }
    vision.set(k,{...vision.get(k),ball})
    lastDraw=''
   }
  }catch(error){message(error.message,true)}
- finally{scanningBall='';cancelScan=false;ballControls()}
+ finally{scanningBall='';cancelScan=false;ballControls();if(clips[current]&&!skips)showScore()}
 }
 function drawBall(){
  if(skips)return
@@ -87,15 +94,23 @@ function drawBall(){
  }
  const f=Math.round((t-(d.origin??clip[0]))*30)
  if($('showSpeed').checked){
-  const shot=overlayShots(d).findLast(s=>f>=s.hit&&f<speedEnd(d,s))
+  const shot=overlayShots(d,clip).findLast(s=>f>=s.hit&&f<speedEnd(d,s))
   if(shot){
    ctx.save()
-   ctx.translate(526,16)
-   ctx.fillStyle='#0d2849';ctx.fillRect(0,0,96,33)
-   ctx.fillStyle='#41e2db';ctx.fillRect(0,0,96,2)
-   ctx.fillStyle='#bdf943';ctx.font='bold 17px system-ui'
+   const label=shot.label,speed=shot.launchMps
+   const width=Math.max(99,20+8*label.length),height=label&&speed?52:33
+   ctx.translate(622-width,16)
+   ctx.fillStyle='#0d2849';ctx.fillRect(0,0,width,height)
+   ctx.fillStyle='#41e2db';ctx.fillRect(0,0,width,2)
    ctx.textAlign='center';ctx.textBaseline='middle'
-   ctx.fillText(speedLabel(shot),48,18,88)
+   if(label){
+    ctx.fillStyle='#fff';ctx.font='bold 14px system-ui'
+    ctx.fillText(label,width/2,speed?15:18,width-10)
+   }
+   if(speed){
+    ctx.fillStyle='#bdf943';ctx.font='bold 17px system-ui'
+    ctx.fillText(speedLabel(shot),width/2,label?36:18,width-10)
+   }
    ctx.restore()
   }
  }
@@ -138,10 +153,19 @@ function launchShots(data){
 function methodLabel(shot){
  return ({exchange:'Exchange fit',partial:'Partial flight',timing:'Timing only'})[shot.method]||'Observed bounce'
 }
-function overlayShots(data){
- return launchShots(data).filter(s=>s.method!=='timing'||$('includeTiming').checked)
+// Preview and export share the same independent evidence checks.
+function overlayShots(data,clip){
+ const result=[]
+ for(const shot of reviewHits(data,clip)){
+  if(shot.correction==='miss')continue
+  const reliable=shot.method==='exchange'?shot.overlayReliable===true:
+    !shot.method&&Number.isFinite(shot.bounce)&&shot.bounce>shot.hit
+  const launchMps=reliable&&Number.isFinite(shot.launchMps)?shot.launchMps:null
+  const label=(shot.correction||shot.showStroke)&&shot.stroke!=='unknown'?shotNames[shot.stroke]||'':''
+  if(label||launchMps)result.push({...shot,label,launchMps})
+ }
+ return result
 }
-$('includeTiming').onchange=()=>{lastDraw='';ballControls()}
 function speedEnd(data,shot){
  const next=data.hits?.find(h=>h.frame>shot.hit)
  return Math.min(shot.hit+39,next?.frame??Infinity)
@@ -149,10 +173,10 @@ function speedEnd(data,shot){
 function speedExport(){
  const unit=$('speedUnit').value
  const rows=clips.map(clip=>{
-  const data=ballData(clip),shots=overlayShots(data)
+  const data=ballData(clip),shots=overlayShots(data,clip)
   const times=shots.map(s=>data.origin-clip[0]+s.hit/30)
   return shots.map((s,i)=>[times[i],Math.min(data.origin-clip[0]+speedEnd(data,s)/30,times[i+1]??Infinity,clip[1]-clip[0]),
-    Math.round(s.launchMps*(unit==='mph'?2.236936:3.6))])
+    s.launchMps?Math.round(s.launchMps*(unit==='mph'?2.236936:3.6)):null,...(s.label?[s.label]:[])])
  })
  return rows.some(row=>row.length)?{unit,rows}:null
 }
@@ -160,32 +184,78 @@ function speedLabel(shot){
  const unit=$('speedUnit').value
  return Math.round(shot.launchMps*(unit==='mph'?2.236936:3.6))+' '+unit
 }
-function reviewHits(data){
+const shotNames={
+ serve:'Serve',forehand:'Forehand',backhand:'Backhand',overhead:'Overhead',
+ 'forehand slice':'Forehand slice','backhand slice':'Backhand slice',
+ 'forehand volley':'Forehand volley','backhand volley':'Backhand volley',
+ 'forehand slice volley':'Forehand slice volley','backhand slice volley':'Backhand slice volley',
+ volley:'Volley',unknown:'Unclear',miss:'No hit'
+}
+for(const [id,name] of Object.entries(shotNames))$('correctStroke').add(new Option(name,id))
+function prediction(h,near,opening){
+ const player=['A','B'].includes(near)?(h.end==='near'?near:near==='A'?'B':'A'):''
+ if(opening)return {player,predicted:'serve',showStroke:true}
+ const left=player?rules['left'+player]:rules.leftA&&rules.leftB
+ const cue=left?h.leftStroke:h.stroke
+ if(!cue)return {player,predicted:''}
+ if(!player&&!!rules.leftA!==!!rules.leftB&&cue.kind!=='serve')return {player,predicted:'unknown'}
+ const tag=cue.kind==='unknown'&&cue.volley?'volley':
+   cue.kind+(cue.slice?' slice':'')+(cue.volley?' volley':'')
+ return {player,showStroke:cue.overlay===true,predicted:Object.hasOwn(shotNames,tag)?tag:'unknown'}
+}
+function reviewHits(data,clip){
  const speeds=launchShots(data)
  if(!data?.hits)return speeds
- return data.hits.map(h=>speeds.find(s=>s.hit===h.frame&&s.end===h.end)||
-   {hit:h.frame,end:h.end})
+ const near=clip&&vision.get(key(clip))?.near
+ // A point clip starts with a serve, even when the toss is occluded.
+ const firstAttempt=clip&&vision.get(key(clip))?.reviewedEnding==='First fault'
+ const opening=clip&&(firstAttempt||decisions.get(key(clip))!=='-')?data.hits.find(h=>h.correction!=='miss'):null
+ return data.hits.map(h=>{
+  const {player,predicted,showStroke}=prediction(h,near,h===opening)
+  const correction=Object.hasOwn(shotNames,h.correction)?h.correction:''
+  return {...speeds.find(s=>s.hit===h.frame&&s.end===h.end),
+   hit:h.frame,end:h.end,player,predicted,showStroke,correction,stroke:correction||predicted}
+ })
+}
+function syncStroke(){
+ const clip=clips[current],data=clip&&ballData(clip)
+ const hit=data?.hits?.[+$('shotList').value]
+ const control=$('correctStroke')
+ control.hidden=!hit
+ if(!hit)return
+ const {predicted}=reviewHits(data,clip)[+$('shotList').value]
+ control.options[0].textContent=predicted?'Auto · '+shotNames[predicted]:'Set shot type'
+ control.value=hit.correction||''
+}
+$('shotList').onchange=syncStroke
+$('correctStroke').onchange=()=>{
+ const data=ballData(clips[current]),hit=data?.hits?.[+$('shotList').value]
+ if(!hit)return
+ if($('correctStroke').value)hit.correction=$('correctStroke').value
+ else delete hit.correction
+ lastDraw='';ballControls()
 }
 function setupSpeeds(data){
- const shots=reviewHits(data),list=$('shotList')
+ const shots=reviewHits(data,clips[current]),list=$('shotList')
  const available=clips.some(c=>launchShots(ballData(c)).length)
- $('includeSpeed').disabled=!available
+ $('includeSpeed').disabled=!clips.some(c=>overlayShots(ballData(c),c).length)
  $('speedPanel').hidden=$('ballPanel').hidden||(!available&&!data)
  if($('speedPanel').hidden)return
  const previous=list.dataset.clip===key(clips[current])?list.value:''
  list.dataset.clip=key(clips[current])
  list.replaceChildren()
- shots.forEach((s,i)=>list.add(new Option((i+1)+' · '+(s.end==='near'?'Near':'Far')+(s.launchMps?' ≈ '+speedLabel(s)+(s.method?' · '+methodLabel(s):''):' · hit only'),String(i))))
+ shots.forEach((s,i)=>list.add(new Option((i+1)+' · '+(s.end==='near'?'Near':'Far')+(s.stroke?' · '+shotNames[s.stroke]+(s.correction?' ✓':''):'')+(s.launchMps?' ≈ '+speedLabel(s)+(s.method?' · '+methodLabel(s):''):' · hit only'),String(i))))
  if(previous&&shots[+previous])list.value=previous
+ syncStroke()
  list.hidden=$('replayShot').hidden=!shots.length
  $('speedCSV').hidden=!available
  $('hitsCSV').hidden=!clips.some(c=>ballData(c)?.hits?.length)
- $('speedNote').textContent=shots.length?shots.length+' hits · '+launchShots(data).length+' speeds · '+overlayShots(data).length+' shown':
+ $('speedNote').textContent=shots.length?shots.length+' hits · '+launchShots(data).length+' speeds · '+overlayShots(data,clips[current]).length+' alerts':
   !tracking?'Load poses and rescan for speeds':!data?.speeds||data.speeds.length?'Scan with audio for off-racquet speeds':'No clear hit and bounce with synced audio'
 }
 $('speedUnit').onchange=()=>{lastDraw='';ballControls()}
 $('replayShot').onclick=()=>{
- const clip=clips[current],data=clip&&ballData(clip),shot=reviewHits(data)[+$('shotList').value]
+ const clip=clips[current],data=clip&&ballData(clip),shot=reviewHits(data,clip)[+$('shotList').value]
  if(!ready||!shot)return
  $('showSpeed').checked=true
  stop();v.currentTime=Math.max(clip[0],data.origin+shot.hit/30-.4)
@@ -204,12 +274,13 @@ $('speedCSV').onclick=()=>{
  download(lines.join('\r\n')+'\r\n','text/csv','.speeds.csv')
 }
 $('hitsCSV').onclick=()=>{
- const lines=['clip,hit,hitter_end,contact_source_s,estimated_off_racquet_mph,estimated_off_racquet_kmh,method']
+ const lines=['clip,hit,hitter_end,contact_source_s,estimated_off_racquet_mph,estimated_off_racquet_kmh,method,player,shot_type,prediction,correction']
  clips.forEach((clip,i)=>{
   const data=ballData(clip)
-  reviewHits(data).forEach((s,j)=>lines.push([i+1,j+1,s.end==='near'?'near':'far',
+  reviewHits(data,clip).forEach((s,j)=>lines.push([i+1,j+1,s.end==='near'?'near':'far',
    (data.origin+s.hit/30).toFixed(3),s.launchMps?Math.round(s.launchMps*2.236936):'',
-   s.launchMps?Math.round(s.launchMps*3.6):'',s.launchMps?(s.method||'observed_bounce'):''].join(',')))
+   s.launchMps?Math.round(s.launchMps*3.6):'',s.launchMps?(s.method||'observed_bounce'):'',
+   s.player,s.stroke,s.predicted,s.correction].join(',')))
  })
  download(lines.join('\r\n')+'\r\n','text/csv','.hits.csv')
 }

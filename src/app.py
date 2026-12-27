@@ -201,13 +201,14 @@ class Project:
             self.frames = self.tracks = self.poses = None
             self.update(poseNote='Tracking unavailable. Using basic detection.')
         self.features = t,s,m
+        serve_reviews = []
         if self.poses is not None:
             mode = 'points'
-            initial = suggest_points(self.tracks,t,s,self.dur)
+            initial = suggest_points(self.tracks,t,s,self.dur,serve_reviews=serve_reviews)
         else:
             mode = 'both' if self.audio else 'motion'
             initial = suggest(self.dur,self.features,mode)
-        self.update(stage='ready',tracking=False,message='',percent=100,initial=initial,mode=mode,rate=RATE)
+        self.update(stage='ready',tracking=False,message='',percent=100,initial=initial,serveReviews=serve_reviews,mode=mode,rate=RATE)
 
     def assign(self,net):
         if net==self.net: return
@@ -247,7 +248,7 @@ def serve(p, launch, html=None):
     if html is None:
         root = Path(__file__).parent
         html = (root/'editor.html').read_bytes()
-        for token, name in [(b'/* WINNER_MODEL */', 'winner.js'), (b'/* SCORE_UI */', 'score_ui.js'),
+        for token, name in [(b'/* SCORELINE */', 'scoreline.js'), (b'/* WINNER_MODEL */', 'winner.js'), (b'/* SCORE_UI */', 'score_ui.js'),
                             (b'/* BALL_UI */', 'ball_ui.js')]:
             html = html.replace(token, (root/name).read_bytes())
     class Handler(BaseHTTPRequestHandler):
@@ -312,13 +313,14 @@ def serve(p, launch, html=None):
                     if mode not in ['points','both','sound','motion','players','pose'] or i not in (0,1,2) or not all(0<=v<=60 for v in [a,b,g]) or not 20<=net<=80: raise ValueError('Invalid settings.')
                     with p.analysis_lock:
                         if p.frames: p.assign(net)
+                        serve_reviews = []
                         if mode=='points':
                             if p.poses is None:
                                 raise ValueError('Point play needs clearer player tracking. Check the net position or choose a different mode.')
-                            clips = suggest_points(p.tracks,p.features[0],p.features[1],p.dur,i,a,b,g)
+                            clips = suggest_points(p.tracks,p.features[0],p.features[1],p.dur,i,a,b,g,serve_reviews=serve_reviews)
                         else:
                             clips = suggest(p.dur,p.features,mode,i,a,b,g,poses=p.poses)
-                        return self.reply(dict(clips=clips,coverage=p.state.get('coverage'),poseNote=p.state.get('poseNote'),net=p.net))
+                        return self.reply(dict(clips=clips,serveReviews=serve_reviews,coverage=p.state.get('coverage'),poseNote=p.state.get('poseNote'),net=p.net))
                 if route=='export':
                     if isinstance(data,dict):
                         raw=data.get('clips')
@@ -454,6 +456,14 @@ def restore_edit(plan, src, cache):
     project.update(winners=winners, vision=vision, rules=rules, archivedBlind=data.get('blind'))
     if data.get('poses') is not None:
         project.load_poses(data)
+        from strokes import refresh_overlay
+        from ending_model import score_signals
+        for row, (a,b) in zip(vision,clips):
+            if isinstance(row, dict):
+                ball = row.get('ball')
+                refresh_overlay(ball, project.tracks)
+                if isinstance(ball, dict) and ball.get('court') and 'origin' in ball:
+                    ball['signals'] = score_signals(ball, project.tracks, b-a)
     project.update(stage='ready', baseline=baseline, extensions=extensions, restored=True, initial=clips, accepted=indices,
                    current=current, position=position, mode='motion', rate=RATE,
                    message='', percent=100)

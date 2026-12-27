@@ -44,7 +44,7 @@ def reconstruct(layout, g, points, start, end, interval, sign):
     if (len(points)<6 or np.ptp(t)<.16 or t.min()>.46 or
             np.linalg.norm(np.ptp(points[:,1:],axis=0))<19):
         return None
-    sx,sy,_ = start
+    sx,sy,radius = start
     # Back-project rays at hypothesized depths without dividing by the
     # horizon coordinate (which is zero for a ray parallel to the court).
     p = np.linalg.solve(layout['matrix'],np.column_stack(
@@ -123,7 +123,14 @@ def reconstruct(layout, g, points, start, end, interval, sign):
     lo,mid,hi=np.percentile(plausible,[10,50,90])
     if hi-lo>.40*mid:
         return None
-    return dict(launchMps=round(float(mid),2),method='exchange' if end else 'partial')
+    # Display only well-supported reconstructions. Spread is sensitivity
+    # across plausible fits, not a calibrated error bar.
+    best_idx = np.argmin(cost)
+    reliable = (end is not None and hi-lo <= .20*mid and
+                support.sum(axis=1)[best_idx] >= 9 and err.flat[best_idx] <= .25
+                and radius <= 3 and end[2] <= 3)
+    return dict(launchMps=round(float(mid),2),method='exchange' if end else 'partial',
+                overlayReliable=bool(reliable))
 
 
 def timed_exchange(start, end, interval):

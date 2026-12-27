@@ -243,8 +243,9 @@ def analyze(gray,rows,clip,tracks=None):
                 frames=len(rows),observed=sum(map(len,paths)),version=1,poseFilter=tracks is not None)
 
 
-def analyze_hits(ball,tracks,impacts,candidates):
+def analyze_hits(ball,tracks,impacts,candidates,duration=None):
     from launch_fit import supplement
+    from strokes import classify
     from contacts import detect_hits
     from refine_ball import extend
     from shot_speed import estimate
@@ -266,6 +267,9 @@ def analyze_hits(ball,tracks,impacts,candidates):
     ball.update(paths=refined,hits=hits,speeds=speeds,refined=observed-ball['observed'],
                 observed=observed)
     supplement(ball,tracks)
+    classify(ball,tracks)
+    from ending_model import score_signals
+    ball['signals'] = score_signals(ball,tracks,duration if duration is not None else ball['frames']/30)
     return ball
 
 
@@ -281,4 +285,7 @@ def scan(src,clip,tracks=None,impacts=None):
         visual = detect_hits(ball['paths'],tracks,clip[0],ball['frames'],None)
         events=[h['frame'] for h in visual]
     candidates=collect(src,clip,ball['paths'],ball['frames'],events)
-    return analyze_hits(ball,tracks,impacts,candidates)
+    if ball.get('court'):
+        from rally_end import rescan
+        ball['endPaths'] = rescan(src,clip,ball,tracks)
+    return analyze_hits(ball,tracks,impacts,candidates,clip[1]-clip[0])

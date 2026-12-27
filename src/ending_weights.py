@@ -1,0 +1,27 @@
+"""Rally ending v1. Regularized logistic regression, 171 points, penalty 4."""
+WEIGHTS = {
+    "terminal_direction": 0.8789282100253817,
+    "landing_direction": 0.19996340445380037,
+    "original_landing": 0.5027493337145607,
+    "net_direction": -0.16313442322582994,
+    "last_hitter": 0.17015271754923003,
+    "contact_age": -0.3907658107025249,
+    "older_contact": -0.2934802577063985,
+    "audio_contact": 0.009776836658454765,
+    "paths_height": 0.07963398855689707,
+    "paths_vertical": 0.06172513121141874,
+    "paths_outward": 0.16630472148243355,
+    "paths_gap": -0.08064282396663006,
+    "endPaths_height": 0.018557200565283805,
+    "endPaths_vertical": 0.2906101978484535,
+    "endPaths_outward": 0.2783623204730755,
+    "endPaths_gap": -0.18712297946183165,
+    "early_swing": -0.3200103387753075,
+    "early_wide": 0.04586201234955585,
+    "early_net": -0.10258381129428015,
+    "early_chase": 0.2386070796891426,
+    "late_swing": -0.11904897156372111,
+    "late_wide": -0.3297661658023607,
+    "late_net": 0.1902966225970239,
+    "late_chase": 0.10255360612617971
+}

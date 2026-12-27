@@ -30,7 +30,13 @@ def name_size(name):
     return min(26, int(140 / width))
 
 
-def graphic(card,enable=None,speed=None):
+STROKES = {'Serve', 'Overhead', 'Volley'} | {
+    side + suffix for side in ('Forehand', 'Backhand')
+    for suffix in ('', ' slice', ' volley', ' slice volley')
+}
+
+
+def graphic(card,enable=None,speed=None,stroke=''):
     # Units below refer to a 1920 x 1080 broadcast frame.
     filters=[]
     gate='' if not enable else ":enable='"+enable+"'"
@@ -46,11 +52,18 @@ def graphic(card,enable=None,speed=None):
     def text(label,x,y,size,color='FFFFFF',center=False):
         align='-text_w/2' if center else ''
         filters.append(f"drawtext={font}:text='{label}':expansion=none:fontcolor=0x{color}:fontsize=h*{size}/1080:x=w*{x}/1920{align}:y=h*{y}/1080-text_h/2"+gate)
-    if speed is not None:
-        box(1700,64,168,68,'031321@0.45')
-        box(1696,60,168,68,'0D2849')
-        box(1696,60,168,5,'41E2DB')
-        text(speed,1780,96,34,'BDF943',True)
+    if speed is not None or stroke:
+        width = max(180, 36 + 16*len(stroke))
+        height = 102 if speed and stroke else 68
+        left = 1864-width
+        center = left+width/2
+        box(left+4,64,width,height,'031321@0.45')
+        box(left,60,width,height,'0D2849')
+        box(left,60,width,5,'41E2DB')
+        if stroke:
+            text(stroke,center,91 if speed else 96,26,'FFFFFF',True)
+        if speed:
+            text(speed,center,131 if stroke else 96,34,'BDF943',True)
         return ','.join(filters)
     box(60,64,328,140,'031321@0.45')
     box(56,60,328,36,'071A32')
@@ -88,10 +101,12 @@ def validate_speeds(data, clips):
             raise ValueError('Invalid speed list.')
         previous = 0
         for row in rows:
-            if (not isinstance(row,list) or len(row)!=3
-                    or any(type(n) not in (float,int) for n in row)
+            if (not isinstance(row,list) or len(row) not in (3,4)
+                    or any(type(n) not in (float,int) for n in row[:2])
                     or not previous<=row[0]<row[1]<=b-a+.001
-                    or type(row[2]) is not int or not 1<=row[2]<=250):
+                    or (row[2] is None and len(row)==3)
+                    or (row[2] is not None and (type(row[2]) is not int or not 1<=row[2]<=250))
+                    or (len(row)==4 and (not isinstance(row[3],str) or row[3] not in STROKES))):
                 raise ValueError('Invalid speed or timing.')
             previous = row[1]
     return data
@@ -99,4 +114,6 @@ def validate_speeds(data, clips):
 
 def speed_overlay(rows,unit):
     return ','.join(graphic(None,f'gte(t,{start:.4f})*lt(t,{end:.4f})',
-                            f'{speed} {unit}') for start,end,speed in rows)
+                            f'{speed} {unit}' if speed is not None else None,
+                            label[0] if label else '')
+                    for start,end,speed,*label in rows)

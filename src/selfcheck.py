@@ -67,7 +67,8 @@ def check_editor(project):
         url = address[0]
         client = build_opener(ProxyHandler({}))
         page = client.open(url,timeout=5).read()
-        if not all(t in page for t in [b'function scoreCards',b'function ballControls',b'function winnerFeatures']):
+        if not all(t in page for t in [b'function scoreCards',b'function ballControls',b'function winnerFeatures',
+                                      b'function serveSequences',b'function inferScoreline',b'function reviewHits']):
             raise RuntimeError('Incomplete packaged editor')
         state = json.load(client.open(url+'state',timeout=5))
         if state['stage'] != 'ready':
@@ -76,6 +77,9 @@ def check_editor(project):
         scan = json.load(client.open(request,timeout=15))
         if scan.get('frames') != 30 or 'court' not in scan or 'speeds' not in scan:
             raise RuntimeError('Court and ball scan failed: '+str(scan.get('error','unexpected frame count')))
+        from serve_sequence import observe
+        if observe({}, {}, 1) is not None or 'signals' not in scan:
+            raise RuntimeError('Rally and serve analysis unavailable')
         request = Request(url+'close',data=b'{}',headers={'Origin':'http://'+urlsplit(url).netloc})
         client.open(request,timeout=5).close()
         thread.join(5)

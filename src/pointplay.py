@@ -52,7 +52,7 @@ def actions(t,sensitivity):
         lift[lag:] |= pair & ((center[:-lag,1]-center[lag:,1])>.105*h[:-lag])
     return arm,serve,ready,push,busy,lift
 
-def suggest_points(tracks, times, strengths, duration, sensitivity=1, lead=1.5, tail=1.5, gap=1.5):
+def suggest_points(tracks, times, strengths, duration, sensitivity=1, lead=1.5, tail=1.5, gap=1.5, serve_reviews=None):
     if tracks is None or not len(tracks):
         raise ValueError('Point play needs player tracking. Choose Poses + hits or a basic mode instead.')
     n=len(tracks)
@@ -70,8 +70,65 @@ def suggest_points(tracks, times, strengths, duration, sensitivity=1, lead=1.5, 
         response=ready & (counts(ready,4)>=3) & hit
         sprint=push & ((counts(push,4)>=2)|hit)
         anchors |= service | stroke | response | sprint
-    if not anchors.any():return []
     # Fill the time between contacts during a rally, then pad each point once.
     active=np.flatnonzero(anchors)/RATE
     groups=combine([(float(s),float(s)+1/RATE) for s in active],duration,(2.7,3.35,4.0)[sensitivity])
-    return combine([(a-lead,b+tail) for a,b in groups],duration,gap)
+    cuts=combine([(a-lead,b+tail) for a,b in groups],duration,gap)
+    recovered=[]
+    attempts=serve_attempts(tracks,times,strengths,sensitivity)
+    for t,_,side in attempts:
+        if any(a+1.0<=t<=b+1.5 for a,b in cuts):
+            continue
+        # A short attempt may have no rally. Allow for the toss and landing.
+        recovered.append([t-max(lead,2.25),t+max(tail,2.5)])
+    result=combine(cuts+recovered,duration,gap)
+    if serve_reviews is not None:
+        for a,b in result:
+            isolated=any(0<=t-a<=3.5 and 0<=b-t<=4.5 for t,_,_ in attempts)
+            if isolated or not any(a<=x and y<=b for x,y in cuts):
+                serve_reviews.append([a,b])
+    return result
+
+
+def serve_attempts(tracks, times, strengths, sensitivity=1):
+    """Find serve motions even when tracking disappears during the toss."""
+    attempts=[]
+    for side in (0,1):
+        rows=tracks[:,side]
+        h=np.maximum(rows[:,3],1)
+        joints=rows[:,5:].reshape(-1,17,3)
+        valid=(rows[:,4]>.10)&(abs(rows[:,0]-320)<np.minimum(100,1.7*h+5))
+        valid &= (joints[:,5:7,2]>.4).all(1)
+        shoulder=joints[:,5:7,1].mean(1)
+        raised=(((shoulder[:,None]-joints[:,9:11,1])>.12*h[:,None])&(joints[:,9:11,2]>.45)).any(1)
+        # With distant players sometimes only the toss frame survives.
+        # Require a high wrist and a second impact around that frame.
+        sparse_lift=valid & (((shoulder[:,None]-joints[:,9:11,1])>.08*h[:,None])&
+                             (joints[:,9:11,2]>.65)).any(1)
+        for time,strength in zip(times,strengths):
+            if strength < (17,14,11)[sensitivity]:continue
+            k=int(time*RATE)
+            setup=np.flatnonzero(valid[max(0,k-14):max(0,k-4)])+max(0,k-14)
+            if len(setup)<2:
+                if side and sparse_lift[max(0,k-2):k+1].any():
+                    paired=(times>=time+.25)&(times<=time+1.1)&(strengths>=12)
+                    if paired.any():
+                        attempts.append((float(time),float(strength),side))
+                continue
+            x,y,height=np.median(rows[setup][:,[0,1,3]],axis=0)
+            if np.ptp(rows[setup,0])>.45*height:continue
+            action=np.flatnonzero(valid[max(0,k-6):k+5])+max(0,k-6)
+            if len(action)<2:continue
+            swing=raised[action].any()
+            step=np.max(abs(rows[action,0]-x))/height
+            rise=(y-min(rows[action,1]))/height
+            # A close player can raise an arm to signal or catch a ball.
+            if side==0 and rise<.09:continue
+            if not (swing and (step>.09 or rise>.09) or step>.23 and rise>.10):continue
+            attempts.append((float(time),float(strength),side))
+    # Suppress echoes and bounces around a single swing.
+    chosen=[]
+    for event in sorted(attempts,key=lambda e:-e[1]):
+        if all(abs(event[0]-e[0])>2.5 for e in chosen):
+            chosen.append(event)
+    return sorted(chosen)
