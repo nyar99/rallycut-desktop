@@ -23,6 +23,7 @@ jobs:
       - run: node tests/test_format.cjs
       - run: node tests/test_fault.cjs
       - run: node tests/test_opening.cjs
+      - run: node tests/test_review.cjs
       - run: python -m unittest discover -s tests
       - run: python build.py
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

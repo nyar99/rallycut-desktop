@@ -37,9 +37,7 @@ small,.muted,.labels{font-size:13px;color:#576f66}.labels{justify-content:space-
 .panel,details,footer{border:1px solid #dfe5dd;background:white;border-radius:15px}
 aside{display:flex;flex-direction:column;gap:14px;min-width:0}
 details{padding:15px 17px}summary{cursor:pointer;font-size:16px;font-weight:650}summary:after{content:'+';margin-left:auto;font-size:18px}details[open] summary:after{content:'−'}
-.settings{display:grid;gap:10px;margin:12px 0;grid-template-columns:1fr 1fr}
 label{font-size:13px;color:#406258;min-width:0}select,input{width:100%;margin-top:4px;font-size:14px;padding:7px}
-.tri{grid-column:1/-1;display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
 .panel{flex:1;display:flex;flex-direction:column;min-height:255px;padding:16px}
 .tabs{gap:5px;margin-bottom:10px}.tabs button{flex:1;border-color:transparent}
 #list{height:0;flex:1;overflow-y:auto;min-height:150px}
@@ -90,7 +88,6 @@ section{min-width:0}
 @media(min-width:921px){
  aside{max-height:calc(100dvh - 28px);position:sticky;top:14px;align-self:start;height:100%}
  .panel{flex:1 1 0}
- details{max-height:calc(100dvh - 320px);overflow:auto}
  header{height:56px}main{margin-top:14px}
  video{max-height:min(54vh,calc(100dvh - 300px));min-height:180px}
 }
@@ -102,7 +99,6 @@ section{min-width:0}
  .layout{display:block}
  section{display:contents}
  aside{margin-top:12px}
-
  .panel{padding:10px;min-height:0}
  .clip .time{font-size:12px}
 }
@@ -117,7 +113,16 @@ section{min-width:0}
 #scoreExport input[type=checkbox]{width:auto;accent-color:#135643;margin:0 5px 0 0}
 #scoreExport input[type=text],#scoreExport select{margin:4px 0 0;display:block;width:145px}
 #scoreExport small{max-width:260px}
+.review-only #tracking,.review-only #settingsScore,.review-only #scoreExport,
+.review-only #scoreReview,.review-only #advancedReview,.review-only #endNote,
+.review-only #poseCanvas,.review-only #feedback,.review-only #finishes,.review-only #compat{display:none}
+body:not(.review-only) #enableScore{display:none}
+#review .reviewHeading{flex-wrap:wrap;margin-top:0;justify-content:space-between}
+#review #enableScore{background:transparent;border:none;text-decoration:underline;font-size:13px;padding:2px}
+.review-only #player video{max-height:60vh}
+@media(max-width:920px){.review-only #player video{max-height:36dvh}}
 </style>
+<body class="review-only">
 <header><div class="brand"><svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="15" fill="#d5f765"/><path d="M1 16Q16 16 16 1M16 31Q16 16 31 16" fill="none" stroke="#103b32" stroke-width="2.5"/></svg>RallyCut</div><div id="name"></div><button class="push" id="done">End session</button></header>
 <main>
 <div id="status" role="status"><span id="msg">Opening match…</span><button id="skip" hidden>Skip tracking</button><progress id="bar" max="100"></progress></div>
@@ -134,7 +139,7 @@ section{min-width:0}
 <button class="push" id="netButton">Adjust net</button>
 </div>
 <div id="adjust" hidden><label>Net position <input type="range" id="net" min="20" max="80" value="48"><output id="netValue">48%</output></label>
-<small>Align the dashed line with the bottom of the net, then click Recalculate.</small></div>
+<small>Align the dashed line with the bottom of the net. Applying replaces manual cuts and can be undone.</small> <button id="applyNet">Apply net position</button></div>
 </div><div class="row" id="ballPanel" hidden>
 <label><input id="showCourt" type="checkbox" checked>Court</label>
 <label><input id="showBall" type="checkbox" checked>Ball trail</label>
@@ -161,10 +166,10 @@ section{min-width:0}
 </div>
 <div class="muted" id="tips"></div>
 <details id="settingsScore"><summary>Score settings</summary>
-<div class="row"><label>Final score, A first <input id="resultInput" maxlength="32" placeholder="6-2 6-3"></label>
+<div class="row"><label>Final score (optional, A first) <input id="resultInput" maxlength="32" placeholder="6-2 6-3"></label>
 <button id="inferResult">Infer score</button><button id="stopInference" hidden>Turn off</button></div>
 <small id="inferenceStatus" role="status"></small>
-<div class="row"><small>Choose First server and use Scan all with player tracking to run the rally classifier. For an unfinished tiebreak use 6-6(2-1). Exclude post-match tiebreaks.</small></div>
+<div class="row"><small>Choose First server and use Scan all with player tracking. Leave the result blank to infer from video. For an unfinished tiebreak use 6-6(2-1). Exclude post-match tiebreaks.</small></div>
 <div class="row"><small>Manual mode (Apply turns inference off). First clip of each period. Leave unknown starts blank. Separate post-match tiebreaks go to 10. All tiebreaks require a two-point lead.</small></div>
 <div class="row"><label>Set 2 <input type="number" min="2" id="set2"></label>
 <label>TB 1 <input type="number" min="2" id="tb1"></label>
@@ -176,18 +181,11 @@ section{min-width:0}
 </details>
 </section>
 <aside>
-<details><summary>Detection settings</summary>
-<div class="settings">
-<label>Look for<select id="mode"><option value="points">Point play</option><option value="players">Poses + hits</option><option value="pose">Poses only</option><option value="both">Hits + motion</option><option value="motion">Motion only</option><option value="sound">Hits only</option></select></label>
-<label>Keep more or less<select id="sensitivity"><option value="0">Tighter</option><option value="1" selected>Balanced</option><option value="2">Keep more</option></select></label>
-<div class="tri"><label>Before (s)<input id="lead" type="number" min="0" max="60" step=".5" value="2.5"></label><label>After (s)<input id="tail" type="number" min="0" max="60" step=".5" value="2"></label><label>Min. cut (s)<input id="gap" type="number" min="0" max="60" step=".5" value="4"></label></div>
-</div>
-<div class="row"><button class="dark" id="apply">Recalculate</button><small>Replaces manual changes. Undo is available.</small></div>
-<small id="pointTip" style="display:block;margin-top:9px" hidden>Point play filters out walking and pauses. Check Skipped for short points or play outside the frame.</small>
-</details>
 <div class="panel"><div class="tabs"><button id="kept" class="active">Kept</button><button id="skips">Skipped</button></div>
 <div id="review" hidden>
-<div id="progress" role="status"></div><small id="endNote" hidden></small>
+<div class="row reviewHeading"><div id="progress" role="status"></div><button id="enableScore">Enable scoring</button></div>
+<small id="endNote" hidden></small>
+<div id="scoreReview">
 <div class="row"><div id="scoreLine"></div><button class="push" id="formatButton">Match format</button></div>
 <div id="blindPanel" hidden style="font-size:13px;padding:6px 0;color:#00514b">
 <strong id="blindProgress"></strong> <button hidden id="compare">Reveal results</button>
@@ -200,6 +198,7 @@ section{min-width:0}
 <div class="scoring">
 <button class="dark" id="winA">Player A won</button><button class="dark" id="winB">Player B won</button>
 <button id="fault">Fault</button>
+</div>
 </div>
 <div class="row"><button id="replay">▶ Play</button><button id="accept">Accept &amp; next</button><button id="reject">Remove</button></div>
 <div class="row extend">
@@ -231,7 +230,7 @@ section{min-width:0}
 <dialog id="formatDialog" aria-labelledby="formatTitle">
 <form id="formatForm">
 <h2 id="formatTitle">How did you play?</h2>
-<small>Choose the rules for this recording. You can change them later without losing point winners.</small>
+<small>Choose Review only to cut dead time. You can enable scoring later, or choose your match rules now.</small>
 <label>At 40–40
 <select required id="gameMode">
 <option value="">Choose a scoring rule</option>
@@ -298,12 +297,12 @@ async function loadTracks(part){
   if(!response.ok)throw Error('Could not load tracks.')
   const data=await response.json()
   if(request===epoch){trackData=data;lastDraw=''}
- }catch(e){if(request===epoch)$('poseNote').textContent='Could not load the overlay. Recalculate to retry.'}
+ }catch(e){if(request===epoch)$('poseNote').textContent='Could not load the pose overlay.'}
 }
 let canScanBall=false,archivedBlind=null
 /* BALL_UI */
 function overlay(){
- if(!v.videoWidth)return
+ if(!hasFormat()||!v.videoWidth)return
  const frame=Math.floor(v.currentTime*rate),part=Math.floor(frame/(60*rate))
  const show=tracking&&$('showPose').checked,guide=tracking&&!$('adjust').hidden
  if(show&&part!==trackPart)loadTracks(part)
@@ -390,12 +389,16 @@ function storeScoreFields(){
  rules={...rules,leftA:$('leftA').checked,leftB:$('leftB').checked,playerA:$('nameA').value.trim(),playerB:$('nameB').value.trim(),
         scoreOverlay:$('includeScore').checked,firstServer:$('firstServer').value}
  syncScoreFields()
- if(ready&&clips[current]){showScore();ballControls()}
+ if(ready&&clips[current]){highlight();buttons()}
 }
 for(const id of ['nameA','nameB','includeScore','firstServer','leftA','leftB'])$(id).onchange=storeScoreFields
 let decisions=new Map(), vision=new Map(), rules={anchors:[],two:true}
 const manualLabels=()=>clips.map(c=>decisions.get(key(c))||'')
 function reviewCount(){
+ if(rules.inferFromVideo||rules.scoreline){
+  const rows=currentInference()?.rows
+  if(rows)return rows.filter(r=>r.action!=='fixed'&&r.action!=='auto').length
+ }
  return clips.filter(c=>!accepted.has(key(c))).length
 }
 function isFirstFault(i){
@@ -450,14 +453,14 @@ function selectClip(i,playNow){
  const [x,y]=clips[i]
  a=x;b=y
  v.currentTime=x
- paint();highlight()
+ paint();highlight(true)
  if(playNow){mode='single';stopAt=y;play()}
 }
 let endRequest=0
 async function endingHint(){
  const note=$('endNote'),id=++endRequest
  note.hidden=true
- if(!tracking||!ready||skips||!clips[current]||accepted.has(key(clips[current])))return
+ if(!hasFormat()||!tracking||!ready||skips||!clips[current]||accepted.has(key(clips[current])))return
  try{
   const {rows}=await post('finish',[clips[current]])
   if(id!==endRequest)return
@@ -469,25 +472,35 @@ async function endingHint(){
  }catch{ /* Review still works without a positioning hint. */ }
 }
 /* SCORE_UI */
-function highlight(){
+function highlight(reveal=false){
  previewCards=undefined
- lastDraw='';ballControls()
+ lastDraw='';if(hasFormat())ballControls()
  endingHint()
  const list=$('list')
  list.querySelector('.current')?.classList.remove('current')
  $('review').hidden=skips||!clips.length
  if(skips||!clips.length)return
- showScore()
+ if(hasFormat())showScore()
  const row=list.children[current]
  const original=extensions.get(key(clips[current]))
  const note=original?' · Extended '+seconds(original[0]-clips[current][0]+clips[current][1]-original[1])+'s':''
  const remaining=reviewCount(),complete=remaining===0
- $('progress').textContent='Clip '+(current+1)+' of '+clips.length+(secondServe(current)?' · Second serve':'')+
+ $('progress').textContent='Clip '+(current+1)+' of '+clips.length+(hasFormat()&&secondServe(current)?' · Second serve':'')+
    ' · '+(complete?'All reviewed':remaining+' left')+note
- $('accept').textContent=complete?'Reviewed ✓':accepted.has(key(clips[current]))?'Next unreviewed':remaining===1?'Accept only':'Accept only →'
+ const accept=$('accept')
+ if(complete)accept.textContent='Reviewed ✓'
+ else if(currentInference()?.rows)accept.textContent='Next unscored'
+ else if(accepted.has(key(clips[current])))accept.textContent='Next unreviewed'
+ else if(hasFormat())accept.textContent='Accept only'
+ else accept.textContent=remaining===1?'Accept':'Accept & next'
  if(!row)return
  row.classList.add('current')
- // Scroll only the queue, never the video or the page.
+ // Refreshing controls must not interrupt someone browsing other clips.
+ if(reveal)revealCurrent()
+}
+function revealCurrent(){
+ const list=$('list'),row=list.children[current]
+ if(!row||skips)return
  if(row.offsetTop<list.scrollTop)list.scrollTop=row.offsetTop
  else if(row.offsetTop+row.offsetHeight>list.scrollTop+list.clientHeight)
   list.scrollTop=row.offsetTop+row.offsetHeight-list.clientHeight
@@ -497,7 +510,7 @@ function advance(start){
  if(i>=0)selectClip(i,true)
  else{stop();highlight()}
 }
-$('accept').onclick=()=>acceptDecision('')
+$('accept').onclick=()=>currentInference()?.rows?advance(current+1):acceptDecision('')
 function acceptDecision(winner,ending=''){
  if(!ready||skips||!clips[current])return
  if(winner&&winner!=='-'&&!hasFormat()){askFormat();return}
@@ -518,13 +531,13 @@ function acceptDecision(winner,ending=''){
   else{stop();highlight()}
   return
  }
- if(inTest(clips[current])&&testReview().every(([,w])=>w)){
+ if(inTest(clips[current])&&hasFormat()&&testReview().every(([,w])=>w)){
   stop();highlight();return
  }
  advance(current+1)
 }
 function markAccepted(row,i=current){
- const w=decisions.get(key(clips[i]))
+ const w=hasFormat()&&decisions.get(key(clips[i]))
  row.classList.add('accepted')
  row.children[0].textContent=w?(w.length>1?'×'+w.length:w):'✓'
  row.children[0].title=(w||'Accepted')+' · Play again'
@@ -573,8 +586,9 @@ $('earlier').onclick=()=>extendClip(true)
 $('later').onclick=()=>extendClip(false)
 function removeClip(i){
  if(!ready)return
+ const removingCurrent=i===current
  change(clips.filter((_,n)=>n!==i))
- advance(i)
+ if(removingCurrent)advance(i)
 }
 function flagServes(result){
  for(const c of result.serveReviews||[]){
@@ -584,18 +598,20 @@ function flagServes(result){
 }
 function change(next,save=true,recalculated=false){
  stop();if(save)remember()
+ const active=save&&!recalculated&&clips[current]
  clips=normalize(next)
  if(recalculated||!save)baseline=clips
  const retained=new Set(clips.map(key))
  decisions=new Map([...decisions].filter(([k])=>retained.has(k)))
  extensions=recalculated?new Map():new Map([...extensions].filter(([k])=>retained.has(k)))
  accepted=new Set(clips.map(key).filter(k=>accepted.has(k)))
- current=clips.length?Math.max(0,pending(0)):-1
+ current=active?clips.findIndex(c=>key(c)===key(active)):-1
+ if(current<0&&clips.length)current=Math.max(0,pending(0))
  a=b=null;render()
- if(ready)message(!clips.length?'No sections kept. Try Keep more, restore a skipped section or set a range manually.':clips.length===1&&clips[0][1]-clips[0][0]>=dur-.05?'The whole match is kept. Try Tighter or a different detection mode.':'')
+ if(ready)message(!clips.length?'No clips kept. Restore a skipped section or set a range manually.':clips.length===1&&clips[0][1]-clips[0][0]>=dur-.05?'The whole match is kept. Use Set in and Set out to cut a range.':'')
 }
 function buttons(){
- for(const id of ['save','apply','markIn','markOut','proxy','compat'])$(id).disabled=!ready
+ for(const id of ['save','applyNet','markIn','markOut','proxy','compat'])$(id).disabled=!ready
  for(const id of ['preview','export'])$(id).disabled=!ready||!clips.length
  for(const id of ['add','subtract'])$(id).disabled=!ready||a==null||b==null||b-a<.05
  for(const id of ['accept','secondAttempt','nextFault','confirmPick','skipPick','reject','replay','winA','winB','fault','noPoint','multi','missing','applyScore'])$(id).disabled=!ready||current<0||(id==='accept'&&(reviewCount()===0))
@@ -621,21 +637,30 @@ function position(){
  $('now').textContent=fmt(v.currentTime,true)
  if($('cursor'))$('cursor').style.left=(dur?v.currentTime/dur*100:0)+'%'
 }
-function render(){
+// Each tab owns its viewport. Capture the outgoing list before replacing it.
+const listOffsets={kept:0,skipped:0}
+function render(reveal=false){
+ document.body.classList.toggle('review-only',!hasFormat())
  let omitted=gaps(),total=clips.reduce((s,[x,y])=>s+y-x,0)
  $('original').textContent=fmt(dur);$('edited').textContent=fmt(total);$('removed').textContent=fmt(dur-total)+' ('+Math.round(100*(dur-total)/dur)+'%)'
  $('kept').textContent='Kept · '+clips.length;$('skips').textContent='Skipped · '+omitted.length
  $('kept').classList.toggle('active',!skips);$('skips').classList.toggle('active',skips)
- const list=$('list'),offset=list.scrollTop;list.replaceChildren()
+ const list=$('list')
+ if(list.dataset.tab)listOffsets[list.dataset.tab]=list.scrollTop
+ list.dataset.tab=skips?'skipped':'kept'
+ list.replaceChildren()
  for(const [i,[x,y]] of (skips?omitted:clips).entries()){
   let el=document.createElement('div');el.className='clip'
   el.innerHTML='<button class="play" title="Play this section">▶</button><button class="time">'+fmt(x,true)+' – '+fmt(y,true)+'</button><button class="toggle push">'+(skips?'Restore':'Remove')+'</button>'
-  if(!skips&&vision.get(key(clips[i]))?.deciderReview)el.children[1].textContent+=' · Game 4'
-  if(!blind&&!skips&&vision.get(key(clips[i]))?.serveReview)el.children[1].textContent+=' · Serve'
-  if(!blind&&!skips&&vision.get(key(clips[i]))?.faultReview)el.children[1].textContent+=' · DF?'
-  if(!skips&&isFirstFault(i))el.children[1].textContent+=' · Fault'
-  else if(!skips&&vision.get(key(clips[i]))?.reviewedEnding==='Double fault')el.children[1].textContent+=' · Double fault'
-  else if(!skips&&secondServe(i))el.children[1].textContent+=' · 2nd'
+  if(!skips&&hasFormat()){
+   const info=vision.get(key(clips[i]))
+   if(info?.deciderReview)el.children[1].textContent+=' · Game 4'
+   if(!blind&&info?.serveReview)el.children[1].textContent+=' · Serve'
+   if(!blind&&info?.faultReview)el.children[1].textContent+=' · DF?'
+   if(isFirstFault(i))el.children[1].textContent+=' · Fault'
+   else if(info?.reviewedEnding==='Double fault')el.children[1].textContent+=' · Double fault'
+   else if(secondServe(i))el.children[1].textContent+=' · 2nd'
+  }
   if(!skips&&accepted.has(key(clips[i])))markAccepted(el,i)
   el.children[0].onclick=()=>{if(!skips)return selectClip(i,true);stop();mode='single';stopAt=y;v.currentTime=x;play()}
   el.children[1].onclick=()=>{if(!skips)return selectClip(i,false);stop();a=x;b=y;v.currentTime=x;paint()}
@@ -644,7 +669,9 @@ function render(){
   list.append(el)
  }
  if(!list.children.length)list.textContent=skips?'Nothing is skipped.':'No sections kept.'
- list.scrollTop=offset;paint();highlight()
+ paint();highlight()
+ list.scrollTop=listOffsets[list.dataset.tab]
+ if(reveal&&!skips)revealCurrent()
 }
 function stop(){mode='';v.pause();buttons()}
 function play(){v.play().catch(e=>{if(e.name!=='AbortError')$('warn').hidden=false})}
@@ -689,24 +716,10 @@ document.onkeydown=e=>{
  if(e.key.toLowerCase()==='i')$('markIn').click()
  if(e.key.toLowerCase()==='o')$('markOut').click()
 }
-let priorHandles=null
-$('mode').onchange=()=>{
- const isPoints=$('mode').value==='points'
- const fields=['lead','tail','gap'].map(id=>$(id))
- if(isPoints){
-  priorHandles=fields.map(f=>f.value)
-  fields.forEach(f=>f.value='1.5')
- }else if(priorHandles){
-  fields.forEach((f,i)=>f.value=priorHandles[i]);priorHandles=null
- }
- $('pointTip').hidden=!isPoints
-}
-$('apply').onclick=async()=>{
- let nums=['lead','tail','gap'].map(id=>$(id).valueAsNumber)
- if(!nums.every(n=>n>=0&&n<=60))return message('Use 0 to 60 seconds for each setting.',true)
- ready=false;buttons();message('Recalculating cuts…')
+$('applyNet').onclick=async()=>{
+ ready=false;buttons();message('Updating cuts…')
  try{
-  const result=await post('suggest',[$('mode').value,+$('sensitivity').value,...nums,+$('net').value])
+  const result=await post('adjust-net',{net:+$('net').value})
   flagServes(result);setupTracking(result);$('adjust').hidden=true;ready=true;change(result.clips,true,true)
  }finally{ready=true;buttons()}
 }
@@ -722,14 +735,9 @@ async function poll(){
   message(s.message,s.failed,ready||s.failed?null:s.percent)
   if(ready&&!started){
    started=true;canScanBall=!!s.canScanBall
-   rate=s.rate;setupTracking(s);$('mode').value=s.mode
-   $('mode').onchange()
-   for(const opt of $('mode').options){
-    opt.disabled=(!s.audio&&['players','both','sound'].includes(opt.value))||(!tracking&&['points','players','pose'].includes(opt.value))
-   }
+   rate=s.rate;setupTracking(s)
    flagServes(s);change(s.initial,false)
    if(s.restored){
-    document.querySelector('details:not(#settingsScore)').hidden=true
     $('poseNote').textContent=tracking?'Saved cuts and poses loaded.':'Saved cuts loaded without poses. Open the original video separately for tracking.'
     $('tracking').hidden=false
     archivedBlind=s.archivedBlind??null
@@ -741,15 +749,17 @@ async function poll(){
     extensions=new Map((s.extensions||[]).map(([i,original])=>[key(clips[i]),original]))
     baseline=s.baseline||clips
     restoreLegacyFaults()
-    current=s.current
+    current=clips.length?Math.max(0,s.current):-1
     const seekSaved=()=>{v.currentTime=s.position}
     if(v.readyState)seekSaved()
     else v.addEventListener('loadedmetadata',seekSaved,{once:true})
-    render()
+    render(true)
    }
-   if(clips.length&&!hasFormat())askFormat()
-  }else if(started)render()
-  else buttons()
+   if(clips.length&&!hasFormat()&&!rules.reviewOnly)askFormat()
+  }else{
+   buttons()
+   if(started&&ready)render()
+  }
   if(!ready&&s.stage!=='error')setTimeout(poll,900)
  }catch(e){message('The local editor is unavailable. Check that RallyCut is still running.',true)}
 }
@@ -804,12 +814,11 @@ $('save').onclick=async()=>{
  download(JSON.stringify(project),'application/json','.rallyedit')
 }
 $('export').onclick=()=>{
- const scoring=$('includeScore').checked
- if(scoring&&!hasFormat())return askFormat()
+ const scoring=hasFormat()&&$('includeScore').checked
  try{
   if(scoring&&currentInference()?.error)throw Error(currentInference().error)
   const cards=scoring?scoreCards(labelsForCuts(),boundaries(),rules,rules.firstServer):null
-  const speeds=$('includeSpeed').checked?speedExport():null
+  const speeds=hasFormat()&&$('includeSpeed').checked?speedExport():null
   return processJob('export',{clips,cards,speeds})
  }catch(e){alert(e.message)}
 }
@@ -820,4 +829,5 @@ $('done').onclick=async()=>{
 }
 buttons();tick();poll()
 </script>
+</body>
 </html>

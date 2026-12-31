@@ -43,3 +43,27 @@ assert.equal(sample({net:true},undefined,{margin:.7})[1].serveEvent,undefined)
 assert.equal(sample({net:true},undefined,undefined,[[0,4],[60,65],[70,75]])[1].serveEvent,undefined)
 assert.equal(sample({margin:-.3},{near:false})[1].serveEvent,undefined)
 assert.equal(serveSequences(clips,[{}, {}, {}]).length,3)
+
+// Ordinary games can change ends, or stay on one side for the recording.
+for(const stay of [false,true]){
+ const clips=Array.from({length:9},(_,i)=>({
+  serverNear:(i<4||(!stay&&i<8)||(stay&&i>=8)) ? .01 : .99,
+  even:i%2 ? .01 : .99,nearWin:.15
+ }))
+ const r=inferScoreline(clips,null,cfg,[...'AAAABBBB',''])
+ assert.equal(r[8].stayProbability>.8,stay)
+ assert.equal(r[8].pick,stay?'A':'B')
+}
+const openRun=words=>inferScoreline(Array.from(words,()=>({})),null,cfg,[...words])
+assert.equal(openRun('A'.repeat(24)+'B').at(-1).set,2)
+assert.equal(openRun(tied+'ABAB').at(-1).set,1)
+assert.equal(openRun(tied+'AAAAAAAB').at(-1).set,2)
+const sideRun=Array.from({length:5},(_,i)=>({serverNear:.02,even:i%2 ? .02 : .98,nearWin:.30}))
+const before=inferScoreline(sideRun,null,cfg,[...'AAA','',''])
+const after=inferScoreline(sideRun,null,cfg,[...'ABA','',''])
+assert.notEqual(before[4].pick,after[4].pick)
+assert.notEqual(before[4].confidence,after[4].confidence)
+assert.equal(after[1].action,'fixed')
+// The two-set editor cannot represent a third set during correction.
+assert.throws(()=>openRun('A'.repeat(24)+'B'.repeat(24)+'A'),/No legal path/)
+assert.equal(openRun('A'.repeat(24)+'B'.repeat(24)).at(-1).set,2)

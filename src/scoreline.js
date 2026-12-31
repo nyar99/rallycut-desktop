@@ -26,8 +26,6 @@ function serveSequences(clips, observations){
  return rows
 }
 
-// Hidden state is [set, games A/B, points A/B, initial near player].
-// Cameras stay fixed. Service follows games, ends change after odd games.
 function parseResult(text){
  const sets=text.trim().replace(/[–—]/g,'-').split(/[,\s]+/).map((word,k,all)=>{
   const m=/^(\d)-(\d)(?:\((\d{1,2})-(\d{1,2})\))?$/.exec(word)
@@ -42,6 +40,9 @@ function parseResult(text){
  return sets
 }
 
+// Track both standard changeovers and players staying at their starting ends.
+// Both camera assignments start equally likely. Keep the prior sets' service
+// and changeover parity when no set results have been supplied.
 function inferScoreline(input,targets,config,labels=[]){
  const ad=config.gameMode==='ad', first=config.firstServer
  const tieTo=config.setBreak==='10'?10:7
@@ -54,16 +55,16 @@ function inferScoreline(input,targets,config,labels=[]){
  const state=s=>{
   const key=s.join(',')
   if(cache.has(key))return cache.get(key)
-  const [k,a,b,x,y,initial]=s
+  const [k,a,b,x,y,initial,stay,turnBase,changeBase]=s
   const goal=targets?.[k]
-  const done=!free&&!goal
+  const done=free?k>=2:!goal
   const prior=targets?.slice(0,k)||[]
-  const games=prior.reduce((n,g)=>n+g[0]+g[1],a+b)
-  const changes=prior.reduce((n,g)=>n+Math.ceil((g[0]+g[1])/2),Math.ceil((a+b)/2))
-  const tie=!free&&a===6&&b===6
+  const games=turnBase+prior.reduce((n,g)=>n+g[0]+g[1],a+b)
+  const changes=changeBase+prior.reduce((n,g)=>n+Math.ceil((g[0]+g[1])/2),Math.ceil((a+b)/2))
+  const tie=a===6&&b===6&&config.setBreak!=='none'
   const turn=games+(tie?Math.floor((x+y+1)/2):0)
   const serverA=(first==='A')===(turn%2===0)
-  const nearA=Boolean(initial)===((changes+(tie?Math.floor((x+y)/6):0))%2===0)
+  const nearA=Boolean(initial)===(stay===1||(changes+(tie?Math.floor((x+y)/6):0))%2===0)
   const s0={s,key,done,nearA,serverA,serverNear:serverA===nearA,even:(x+y)%2===0,
    choice:!tie&&!ad&&x===3&&y===3,terminal:done||Boolean(goal?.length===4&&tie&&x===goal[2]&&y===goal[3])}
   cache.set(key,s0)
@@ -72,16 +73,16 @@ function inferScoreline(input,targets,config,labels=[]){
  function advance(node,w){
   if(!node||node.terminal)return null
   if(w in node)return node[w]
-  let [k,a,b,x,y,initial]=node.s
+  let [k,a,b,x,y,...context]=node.s
   if(w==='A')x++;else y++
-  const tie=!free&&a===6&&b===6
+  const tie=a===6&&b===6&&config.setBreak!=='none'
   const goal=targets?.[k]
   let next
-  if(tie&&goal.length===4){
+  if(tie&&goal?.length===4){
    if(x<=goal[2]&&y<=goal[3]&&(config.setBreak==='open'||Math.max(x,y)<tieTo||Math.abs(x-y)<2))
-    next=state([k,a,b,x,y,initial])
+    next=state([k,a,b,x,y,...context])
   }else{
-   if(tie ? Math.max(x,y)>=tieTo&&Math.abs(x-y)>=2 :
+   if(tie ? config.setBreak!=='open'&&Math.max(x,y)>=tieTo&&Math.abs(x-y)>=2 :
        Math.max(x,y)>=4&&(!ad||Math.abs(x-y)>=2)){
     if(x>y)a++;else b++
     x=y=0
@@ -91,21 +92,34 @@ function inferScoreline(input,targets,config,labels=[]){
     x-=extra;y-=extra
    }
    if(free){
-    // Score-free control follows ordinary games, with a four-game end cycle.
-    next=state([0,(a+b)%4,0,x,y,initial])
+    const complete=Math.max(a,b)>=6&&(Math.abs(a-b)>=2||a+b===13&&tie)
+    if(complete){
+     context[2]=(context[2]+a+b)%2
+     context[3]=(context[3]+Math.ceil((a+b)/2))%2
+     next=state([k+1,0,0,0,0,...context])
+    }else next=state([k,a,b,x,y,...context])
    }else if(a<=goal[0]&&b<=goal[1]){
-    if(goal.length===2&&a===goal[0]&&b===goal[1])next=state([k+1,0,0,0,0,initial])
-    else if(Math.max(a,b)<6||Math.abs(a-b)<2)next=state([k,a,b,x,y,initial])
+    if(goal.length===2&&a===goal[0]&&b===goal[1])next=state([k+1,0,0,0,0,...context])
+    else if(Math.max(a,b)<6||Math.abs(a-b)<2)next=state([k,a,b,x,y,...context])
    }
   }
   return node[w]=next||null
  }
  const mass=new Map()
- for(const initial of [0,1])mass.set(state([0,0,0,0,0,initial]),{sum:.5,best:.5})
+ for(const initial of [0,1])for(const stay of [0,1])
+  mass.set(state([0,0,0,0,0,initial,stay,0,0]),{sum:.25,best:.25})
  let frontier=mass
  for(let i=0;i<input.length;i++){
   const obs=input[i]||{}, fixed=known[i], next=new Map(), edges=[]
   const prob=(p,on)=>Number.isFinite(p)?Math.max(.001,Math.min(.999,on?p:1-p)):.5
+  // A repeated setup still provides service-side evidence, even when it
+  // doesn't advance the score. Fall back to detected tosses on sparse poses.
+  const serve=obs.serve
+  const side=serve&&Math.abs((obs.even??.5)-.5)<.18?(serve.right ? .86 : .14):obs.even
+  const end=serve&&Math.abs((obs.serverNear??.5)-.5)<.22?(serve.near ? .86 : .14):obs.serverNear
+  // A first fault and the following attempt share the same parity. Score
+  // both observations against that state. A deciding no-ad point is exempt.
+  const setup=node=>prob(end,node.serverNear)*(node.choice ? .5 : prob(side,node.even))
   function add(src,from,dest,word,weight,period){
    if(!dest||!weight)return
    let to=next.get(dest)
@@ -117,20 +131,27 @@ function inferScoreline(input,targets,config,labels=[]){
    }
    edges.push({from,to,word,weight})
   }
-  const skipPrior=obs.serveEvent==='first fault' ? .9 : obs.serveEvent==='double fault' ? .01 : obs.serveReview ? .25 : .003*.25
-  const pointPrior=obs.serveEvent ? 1-skipPrior : obs.serveReview ? .5 : .991
+  // An isolated cut is a review hint. A return or a clear side switch
+  // weakens the hypothesis that this was a non-scoring first serve.
+  const following=input[i+1]?.serve
+  const switched=serve&&following&&serve.near===following.near&&serve.right!==following.right
+  const uncertainServe=obs.serveReview&&!serve?.returned&&!switched
+  const skipPrior=obs.serveEvent==='first fault' ? .9 : obs.serveEvent==='double fault' ? .01 : uncertainServe ? .25 : .003*.25
+  const pointPrior=obs.serveEvent ? 1-skipPrior : uncertainServe ? .5 : .991
   for(const [src,from] of frontier){
-   if(!fixed||fixed==='-')add(src,from,src,'-',fixed?1:skipPrior,src.s[0])
+   if(!fixed||fixed==='-')add(src,from,src,'-',(fixed?1:skipPrior)*(obs.serveEvent==='first fault'?setup(src):.25),src.s[0])
    if(src.terminal||fixed==='-')continue
    function score(node,prefix,prior){
     if(!node||node.terminal)return
-    const pose=prob(obs.serverNear,node.serverNear)*(node.choice?.5:prob(obs.even,node.even))
+    const pose=setup(node)
     for(const w of fixed?[fixed]:['A','B']){
      const dest=w.length===1?advance(node,w):[...w].reduce(advance,node)
      if(!dest)continue
      // The observed rally is the final letter of a gap hypothesis.
      const p=prob(obs.nearWin,node.nearA)
-     const likelihood=fixed?1:w==='A'?p:1-p
+     // Manual winners constrain the path and also help identify the camera
+     // end. Their video evidence still distinguishes the two assignments.
+     const likelihood=w.endsWith('A')?p:1-p
      add(src,from,dest,prefix+w,prior*pose*likelihood,node.s[0])
     }
    }
@@ -142,15 +163,21 @@ function inferScoreline(input,targets,config,labels=[]){
     for(const w of ['A','B'])score(advance(src,w),w,.003)
    }
   }
+  // Limit the open-ended search to keep interactive corrections responsive.
+  if(free&&next.size>256){
+   const ranked=[...next].sort((a,b)=>b[1].sum-a[1].sum)
+   for(let j=256;j<ranked.length;j++)next.delete(ranked[j][0])
+  }
   const total=[...next.values()].reduce((s,v)=>s+v.sum,0)
   if(!total)throw Error('No legal path at clip '+(i+1)+'. Check the result or missing points.')
   for(const v of next.values()){v.sum/=total;v.best/=total}
   layers.push(edges)
   frontier=next
  }
- let best=null
+ let best=null,stayMass=0,validMass=0
  for(const [node,v] of frontier){
   v.back=Number(free||node.terminal)
+  if(v.back){validMass+=v.sum;if(node.s[6])stayMass+=v.sum}
   if(v.back&&(!best||v.best>best.best))best=v
  }
  if(!best)throw Error('Score unreachable. Check the clip count, rules and missing points.')
@@ -169,9 +196,12 @@ function inferScoreline(input,targets,config,labels=[]){
   }
   for(const {from} of layers[i])if(from.back!==undefined&&!from.scaled){from.back/=total;from.scaled=true}
   const pick=a>=b?'A':'B', confidence=Math.max(a,b)/total
-  const action=known[i]?'fixed':input[i]?.serveReview?'check':path.word.length!==1||path.word==='-'||gap/total>.1?'check':
+  const uncertain=path.word.length!==1||path.word==='-'||gap/total>.1
+  const reviewServe=input[i]?.serveReview
+  const action=known[i]?'fixed':uncertain?'check':
+    reviewServe?(input[i].serve&&!input[i].serveEvent&&confidence>=.75?'confirm':'check'):
     confidence>=.95&&path.word===pick?'auto':confidence>=.75?'confirm':'choose'
-  result[i]={pick,confidence,action,path:path.word,set:path.period+1,gap:gap/total}
+  result[i]={pick,confidence,action,stayProbability:stayMass/validMass,path:path.word,set:path.period+1,gap:gap/total}
   path=path.parent
  }
  return result

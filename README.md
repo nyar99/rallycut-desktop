@@ -1,11 +1,13 @@
-# RallyCut 0.3.0 desktop preview
+# RallyCut 0.4.0 desktop preview
+
+[Download RallyCut](https://rallycut.app/) · [Release notes](CHANGELOG.md)
 
 A local tennis video editor for Mac and Windows. Record a singles match with a fixed camera behind the baseline. Use a writable folder with space for both temporary video and your export.
 
 1. Extract the complete archive. On Mac open RallyCut.app. On Windows open the RallyCut folder and run RallyCut.exe. These previews lack trusted publisher signatures. If your device blocks the app, use the source instructions below.
 2. First launch downloads FFmpeg from PyPI using the pinned imageio-ffmpeg 0.6.0 wheel. Allow a minute for setup. Pick your video when the file dialog opens. The editor opens in your default browser. Processing is local.
-3. Review the suggested cuts and check skipped footage. Choose your match format, then select the point winner to advance. Adjust the clip boundaries as needed. Save your project to continue later.
-4. Enter names, select the first server and enable the scoreboard if desired. Export writes an MP4 and CSV beside the recording. End the session from the editor.
+3. Choose **Review only** to remove dead time. New cuts include 3.5 seconds of padding after detected play. Check kept and skipped clips, adjust boundaries and save your project to continue later.
+4. For optional scoring and shot analysis, choose a match format at the start or click **Enable scoring** later. Enter names, select the first server and choose each point winner to advance. Export writes an MP4 and CSV beside the recording. End the session from the editor.
 
 Use only your own trusted projects. Save files can include full-session pose data. Keep these files private. Cut detection can miss short points. Scores depend on your selections. Model training is separate from this preview.
 
@@ -71,7 +73,13 @@ The first detected hit of a point clip defaults to **Serve**. Mark a false detec
 
 Choose a correction beside the hit list, or choose **No hit** for a false detection. Choose **Auto** to undo a correction. Save the project to retain edits. A rescan carries an edit forward only to the same end within two frames. **Hits CSV** includes the original prediction, correction and resulting label. Corrections override automatic overlay labels. **Unclear** hides the type. **No hit** hides the entire alert. Scores and stored speed estimates stay unchanged.
 
-## Scoring from a result (experimental)
+## Score inference (experimental)
+
+For video-only inference, set the match format and first server, let pose tracking finish and choose **Scan all**. Under **Score settings**, leave the final score blank and choose **Infer score**. Use a recording from the start of play with one attempt per clip. Check any skipped footage first.
+
+The editor compares normal changeovers with staying at the same ends throughout. It checks right and left service positions, including repeated attempts after a fault and either side on a no-ad deciding point. Each manual selection updates both the likely changeovers and the remaining winner estimates. A previously automatic clip can return to review if its confidence falls. Review short serves and the inferred set boundary before exporting. The editor supports up to two sets for inference. Exclude separate practice tiebreaks.
+
+### Using a known result
 
 Use a fixed baseline view and one rally per clip. Select the match format and first server, load poses and scan the ball across the match. Open **Score settings**, enter the result with Player A first in every set and select **Infer score**. Enter one or two completed sets such as `6-2 6-3`, or a set stopped at 6–6 with an optional partial tiebreak such as `6-6(2-1)`. Exclude separate post-match tiebreaks. Choose a numeric tiebreak target for a completed 7–6 set.
 
@@ -90,7 +98,7 @@ The model checks whether a bounce falls on the opposite side of the net, estimat
 
 ### Local rally classifier
 
-Let pose tracking finish, check the cuts and choose **Scan all**. **Rally classifier on** indicates the local model ran for a clip. In **Score settings** enter the result with A first and select **Infer score** after setting the match rules and first server. The classifier count shows coverage. Clips without court calibration, player tracks or a current ending scan use the available fallback evidence. Rescan extended clips.
+Let pose tracking finish, check the cuts and choose **Scan all**. **Rally classifier on** indicates the local model ran for a clip. In **Score settings** enter the result with A first and select **Infer score** after setting the match rules and first server. The classifier count shows coverage. Leave the result blank if unknown. Clips without court calibration, player tracks or a current ending scan use the available fallback evidence. Rescan extended clips.
 
 The bundled model uses 24 features and was fitted on 171 points from two recordings. All processing is local. A new recording may differ in lighting, viewing angle or playing style. Verify automatic picks before exporting. Your manual selections take priority and do not retrain the bundled model.
 

@@ -82,16 +82,19 @@ function askFormat(){
  $('formatCancel').textContent=hasFormat()?'Cancel':'Review only'
  $('formatDialog').showModal()
 }
-$('formatButton').onclick=askFormat
+$('enableScore').onclick=$('formatButton').onclick=askFormat
+$('formatDialog').onclose=()=>{
+ if(!hasFormat())rules={...rules,reviewOnly:true}
+}
 $('formatCancel').onclick=()=>$('formatDialog').close()
 $('formatForm').onsubmit=e=>{
  e.preventDefault()
  remember()
  const setBreak=$('setBreak').value
- rules={...rules,gameMode:$('gameMode').value,setBreak,formatConfirmed:true,
+ rules={...rules,gameMode:$('gameMode').value,setBreak,formatConfirmed:true,reviewOnly:false,
         two:true}
  $('formatDialog').close()
- buttons();highlight()
+ render()
 }
 $('nextFault').onclick=()=>{
  if(skips)return
@@ -116,7 +119,7 @@ function sequenceEvidence(){
  }))
 }
 function currentInference(){
- if(blind||!rules.scoreline||!hasFormat())return null
+ if(blind||!(rules.scoreline||rules.inferFromVideo)||!hasFormat())return null
  const manual=manualLabels()
  const obs=sequenceEvidence().map((signals,i)=>{
   const c=clips[i]
@@ -126,14 +129,17 @@ function currentInference(){
  const token=JSON.stringify([obs,manual,rules.scoreline,rules.gameMode,rules.setBreak,rules.firstServer])
  if(inferenceCache?.token===token)return inferenceCache
  try{
-  const target=parseResult(rules.scoreline)
+  const target=rules.scoreline?parseResult(rules.scoreline):null
   if(!obs.some(o=>Number.isFinite(o.nearWin)))throw Error('Scan the ball first.')
   const rows=inferScoreline(obs,target,rules,manual)
   const auto=rows.filter(r=>r.action==='auto').length
   const confirm=rows.filter(r=>r.action==='confirm').length
   const needed=rows.length-auto-manual.filter(Boolean).length
   const modeled=obs.filter(o=>o.model==='ending-v1').length
-  inferenceCache={token,rows,status:'Rally classifier · '+modeled+'/'+obs.length+' clips · '+auto+' automatic · '+needed+' to review ('+confirm+' suggested)'}
+  const stay=rows[0]?.stayProbability??.5
+  const ends=stay>.8?'Same ends likely':stay<.2?'Changeovers likely':'Ends uncertain'
+  const mode=target?'Using result':'No final score'
+  inferenceCache={token,rows,status:mode+' · '+ends+' · '+modeled+'/'+obs.length+' clips · '+auto+' automatic · '+needed+' to review ('+confirm+' suggested)'}
  }catch(e){inferenceCache={token,error:e.message}}
  return inferenceCache
 }
@@ -141,15 +147,15 @@ $('inferResult').onclick=()=>{
  if(!hasFormat())return askFormat()
  if(!rules.firstServer)return alert('Select First server in the export settings.')
  const scoreline=$('resultInput').value.trim()
- try{parseResult(scoreline)}catch(e){return alert(e.message)}
+ try{if(scoreline)parseResult(scoreline)}catch(e){return alert(e.message)}
  remember()
- rules={...rules,scoreline}
+ rules={...rules,scoreline,inferFromVideo:!scoreline}
  buttons();highlight()
  if(currentInference()?.rows)$('missing').click()
 }
 $('stopInference').onclick=()=>{
  remember()
- rules={...rules,scoreline:''}
+ rules={...rules,scoreline:'',inferFromVideo:false}
  syncScoreFields();buttons();highlight()
 }
 function boundaries(){
@@ -169,7 +175,7 @@ $('applyScore').onclick=()=>{
  if(starts.some((n,i)=>!Number.isInteger(n)||n<2||n>clips.length+1||
    (i&&n<=clips.length&&starts[i-1]>=n)))return alert('Enter increasing first clip numbers, leaving later periods blank if unknown.')
  remember()
- rules={...rules,scoreline:"",anchors:starts.filter(n=>n<=clips.length).map(n=>clips[n-1][0]),two:true}
+ rules={...rules,scoreline:"",inferFromVideo:false,anchors:starts.filter(n=>n<=clips.length).map(n=>clips[n-1][0]),two:true}
  buttons();highlight()
 }
 $('missing').onclick=()=>{
@@ -252,7 +258,7 @@ function showScore(){
  $('formatButton').textContent=configured?(rules.gameMode==='ad'?'Advantage':'No-ad')+' · Edit':'Set match format'
  const inference=currentInference(),estimate=inference?.rows?.[current]
  $('inferResult').disabled=!!blind||!ready
- $('stopInference').hidden=!rules.scoreline
+ $('stopInference').hidden=!(rules.scoreline||rules.inferFromVideo)
  if(!skips)for(const [i,el] of Array.from($('list').children).entries()){
   const button=el.children[0],row=inference?.rows?.[i]
   if(row?.action==='auto'){
@@ -334,7 +340,7 @@ function showScore(){
  else if(!configured)hints.push('Choose the rules before scoring')
  else if(pick)hints.push('Suggested winner · '+name(pick))
  else hints.push('Choose the winner to play the next point')
- if(estimate&&['auto','confirm'].includes(estimate.action))hints.push((100*estimate.confidence).toFixed(1)+'% model estimate')
+ if(estimate&&!['fixed','check'].includes(estimate.action))hints.push(name(estimate.pick)+' '+(100*estimate.confidence).toFixed(1)+'% model estimate')
  const court=configured&&expectedCourt(labels.slice(q[k],current),k>=2,rules.two,rules.singleSet,rules.gameMode,rules.setBreak)
  if(court)hints.push('Serve '+court)
  if(data?.near)hints.push('Near '+data.near)

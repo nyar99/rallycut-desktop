@@ -1,6 +1,6 @@
 """Choose tennis points using actions rather than raw motion alone."""
 import numpy as np
-from detect import RATE,combine
+from detect import RATE,combine,DEFAULT_TAIL
 from players import rollmax
 
 def counts(mask,r):
@@ -52,9 +52,9 @@ def actions(t,sensitivity):
         lift[lag:] |= pair & ((center[:-lag,1]-center[lag:,1])>.105*h[:-lag])
     return arm,serve,ready,push,busy,lift
 
-def suggest_points(tracks, times, strengths, duration, sensitivity=1, lead=1.5, tail=1.5, gap=1.5, serve_reviews=None):
+def suggest_points(tracks, times, strengths, duration, sensitivity=1, lead=1.5, tail=DEFAULT_TAIL, gap=1.5, serve_reviews=None):
     if tracks is None or not len(tracks):
-        raise ValueError('Point play needs player tracking. Choose Poses + hits or a basic mode instead.')
+        raise ValueError('Point play needs player tracking.')
     n=len(tracks)
     sound=np.zeros(n)
     idx=np.clip(np.floor(times*RATE).astype(int),0,n-1)

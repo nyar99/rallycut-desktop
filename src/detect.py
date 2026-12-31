@@ -22,6 +22,7 @@ def find_ffmpeg():
 
 FF = find_ffmpeg()
 RATE = 6
+DEFAULT_TAIL = 3.5
 
 def run(*args):
     proc = subprocess.run([FF, '-nostdin', '-hide_banner', '-loglevel', 'error', *map(str,args)],
@@ -128,7 +129,7 @@ def combine(ranges, duration, gap=0):
         else: out.append([a,b])
     return [[round(float(a),3),round(float(b),3)] for a,b in out]
 
-def suggest(dur, features, mode='both', sensitivity=1, lead=2.5, tail=2, gap=4, poses=None):
+def suggest(dur, features, mode='both', sensitivity=1, lead=2.5, tail=DEFAULT_TAIL, gap=4, poses=None):
     times, strength, movement = features
     use_pose = mode in ('players','pose') and poses is not None
     selected = strength >= (14,10.5,8)[sensitivity]

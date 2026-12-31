@@ -201,6 +201,11 @@ class Project:
             self.frames = self.tracks = self.poses = None
             self.update(poseNote='Tracking unavailable. Using basic detection.')
         self.features = t,s,m
+        mode,initial,serve_reviews = self.detect_cuts()
+        self.update(stage='ready',tracking=False,message='',percent=100,initial=initial,serveReviews=serve_reviews,mode=mode,rate=RATE)
+
+    def detect_cuts(self):
+        t,s,_ = self.features
         serve_reviews = []
         if self.poses is not None:
             mode = 'points'
@@ -208,7 +213,7 @@ class Project:
         else:
             mode = 'both' if self.audio else 'motion'
             initial = suggest(self.dur,self.features,mode)
-        self.update(stage='ready',tracking=False,message='',percent=100,initial=initial,serveReviews=serve_reviews,mode=mode,rate=RATE)
+        return mode,initial,serve_reviews
 
     def assign(self,net):
         if net==self.net: return
@@ -307,19 +312,14 @@ def serve(p, launch, html=None):
                                 raise ValueError('Invalid finish time.')
                             rows.append(pose_archive.finish(p.tracks,p.net,start,end))
                         return self.reply(dict(rows=rows, net=p.net))
-                if route=='suggest':
-                    if p.features is None: raise ValueError('Open the original video to run detection.')
-                    mode,i,a,b,g,net = data
-                    if mode not in ['points','both','sound','motion','players','pose'] or i not in (0,1,2) or not all(0<=v<=60 for v in [a,b,g]) or not 20<=net<=80: raise ValueError('Invalid settings.')
+                if route=='adjust-net':
+                    if not p.frames or p.features is None:
+                        raise ValueError('Open the original recording to adjust the net.')
+                    net = data['net']
+                    if not 20<=net<=80: raise ValueError('Invalid net position.')
                     with p.analysis_lock:
-                        if p.frames: p.assign(net)
-                        serve_reviews = []
-                        if mode=='points':
-                            if p.poses is None:
-                                raise ValueError('Point play needs clearer player tracking. Check the net position or choose a different mode.')
-                            clips = suggest_points(p.tracks,p.features[0],p.features[1],p.dur,i,a,b,g,serve_reviews=serve_reviews)
-                        else:
-                            clips = suggest(p.dur,p.features,mode,i,a,b,g,poses=p.poses)
+                        p.assign(net)
+                        _,clips,serve_reviews = p.detect_cuts()
                         return self.reply(dict(clips=clips,serveReviews=serve_reviews,coverage=p.state.get('coverage'),poseNote=p.state.get('poseNote'),net=p.net))
                 if route=='export':
                     if isinstance(data,dict):

@@ -73,7 +73,7 @@ async function scanClips(queue){
    lastDraw=''
   }
  }catch(error){message(error.message,true)}
- finally{scanningBall='';cancelScan=false;ballControls();if(clips[current]&&!skips)showScore()}
+ finally{scanningBall='';cancelScan=false;ballControls();if(clips[current]&&!skips){highlight();buttons()}}
 }
 function drawBall(){
  if(skips)return

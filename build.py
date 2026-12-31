@@ -28,7 +28,7 @@ for path in [Path(sysconfig.get_path('stdlib'))/'LICENSE.txt',Path(sys.base_pref
     if path.is_file():
         shutil.copyfile(path,notices/'Python.txt')
         break
-for filename in ['README.md','LICENSE']:
+for filename in ['README.md','CHANGELOG.md','LICENSE']:
     shutil.copyfile(filename,build/filename)
 args = [sys.executable,'-m','PyInstaller','--noconfirm','--clean','--onedir','--windowed',
         '--name','RallyCut','--exclude-module','imageio_ffmpeg','--exclude-module','sympy',

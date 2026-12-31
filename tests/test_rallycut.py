@@ -28,6 +28,18 @@ def pose_track():
 
 
 class ExtensionTests(unittest.TestCase):
+    def test_restore_review_only_keeps_original_boundaries(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(app, 'info', return_value=(20, True)):
+            plan = Path(tmp) / 'review.rallyedit'
+            source = Path(tmp) / 'match.mov'
+            data = dict(source=source.name, duration=20, version=1, clips=[[2, 5], [7, 9]],
+                        current=1, position=7, accepted=[0], rules=dict(anchors=[], reviewOnly=True))
+            plan.write_text(json.dumps(data))
+            state = app.restore_edit(plan, source, Path(tmp)).state
+            self.assertEqual(state['initial'], data['clips'])
+            for field in ('rules', 'current', 'position', 'accepted'):
+                self.assertEqual(state[field], data[field])
+
     def test_restore_extensions(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(app, 'info', return_value=(20, True)):
             plan = Path(tmp) / 'review.rallyedit'
@@ -88,6 +100,19 @@ class PointPlayTests(unittest.TestCase):
                     self.assertEqual(project.state['initial'], [[2, 5]] if tracked else [[1, 9]])
                     self.assertEqual(points.called, tracked)
                     self.assertEqual(basic.called, not tracked)
+
+    def test_default_padding_for_new_cuts(self):
+        with patch.object(app, 'info', return_value=(20, True)):
+            project = app.Project(Path('match.mov'), Path('.'))
+        project.features = (np.array([8.]), np.array([32.]), np.zeros(120))
+        self.assertEqual(project.detect_cuts()[1], [[5.5, 11.667]])
+        project.tracks, joints = pose_track()
+        project.poses = object()
+        joints[48:51, 9, 1] = 205
+        cuts = project.detect_cuts()[1]
+        raw = suggest_points(project.tracks, *project.features[:2], 20, tail=0)
+        self.assertEqual(len(cuts), 1)
+        self.assertAlmostEqual(cuts[0][1] - raw[0][1], 3.5)
 
     def test_walking_past_one_loud_noise(self):
         frames, joints = pose_track()
@@ -153,5 +178,5 @@ class ServeRecoveryTests(unittest.TestCase):
         reviews=[]
         self.assertEqual(suggest_points(tracks,np.array([5.]),np.array([16.]),20),[])
         result=suggest_points(tracks,np.array([5.,5.4]),np.array([16.,13.]),20,serve_reviews=reviews)
-        self.assertEqual(result,[[2.75,7.5]])
+        self.assertEqual(result,[[2.75,8.5]])
         self.assertEqual(reviews,result)
